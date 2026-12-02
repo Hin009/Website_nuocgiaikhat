@@ -8,6 +8,7 @@ test-results/
 
 # Backend build outputs, local tools, and workspace settings
 backend/target/
+desktop/**/target/
 backend/.tools/
 .vscode/
 *.log
