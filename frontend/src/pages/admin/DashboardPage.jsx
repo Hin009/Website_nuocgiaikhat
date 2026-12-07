@@ -32,7 +32,7 @@ import { DrinkArt } from '@/components/customer/DrinkArt';
 import { isMock } from '@/services';
 import ProductProfitPanel from './ProductProfitPanel';
 import ReportPeriodFilter from './ReportPeriodFilter';
-import { createReportPeriod, reportPeriodBounds } from '@/utils/reports';
+import { createReportPeriod, reportPeriodBounds, rankBestSellingProducts } from '@/utils/reports';
 import { money, date } from '@/utils/format';
 const monthKey = (value) => value.slice(0, 7);
 export default function DashboardPage({ report = false }) {
@@ -84,17 +84,10 @@ export default function DashboardPage({ report = false }) {
         total,
       }));
   }, [completed, report]);
-  const best = useMemo(() => {
-    const sums = {};
-    for (const order of completed)
-      for (const line of order.items)
-        sums[line.productId] = (sums[line.productId] || 0) + line.quantity;
-    return Object.entries(sums)
-      .sort((a, b) => b[1] - a[1])
-      .map(([id, quantity]) => ({ product: products.data?.find((p) => p.id === id), quantity }))
-      .filter((p) => p.product)
-      .slice(0, 4);
-  }, [completed, products.data]);
+  const best = useMemo(
+    () => rankBestSellingProducts(completed, products.data),
+    [completed, products.data],
+  );
   const reportMetrics = [
     [ShoppingBag, 'Đơn hàng trong kỳ', filtered.length, 'Theo ngày đặt hàng', 'peach'],
     [ShoppingBag, 'Đơn hoàn thành trong kỳ', completed.length, 'Đã giao hoặc hoàn tất', 'blue'],
@@ -285,22 +278,26 @@ export default function DashboardPage({ report = false }) {
               <TrendingUp size={18} />
             </div>
             {best.length ? (
-              best.map(({ product, quantity }, i) => (
+              best.map(({ product, quantity, inCatalog }, i) => (
                 <div className="top-product" key={product.id}>
                   <span className="ranking">{String(i + 1).padStart(2, '0')}</span>
                   <div className="mini-art" style={{ background: product.accent }}>
                     <DrinkArt product={product} />
                   </div>
                   <div>
-                    <Link
-                      to={
-                        report
-                          ? '/admin/products?q=' + encodeURIComponent(product.name)
-                          : '/products/' + product.id
-                      }
-                    >
-                      {product.name}
-                    </Link>
+                    {inCatalog ? (
+                      <Link
+                        to={
+                          report
+                            ? '/admin/products?q=' + encodeURIComponent(product.name)
+                            : '/products/' + product.id
+                        }
+                      >
+                        {product.name}
+                      </Link>
+                    ) : (
+                      <span>{product.name}</span>
+                    )}
                     <small>{product.volume}</small>
                   </div>
                   <strong>

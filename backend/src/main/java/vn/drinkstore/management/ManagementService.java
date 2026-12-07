@@ -8,6 +8,7 @@ import vn.drinkstore.security.Access;
 
 /** Only server-defined table/column identifiers enter SQL; user values are always bound. */
 @Service
+@org.springframework.context.annotation.DependsOn("promotionDeletionSchema")
 public class ManagementService {
     public record Resource(String table,Set<String> fields,Set<String> required) {}
     private static Resource spec(String table,String fields,String required) {
@@ -22,7 +23,7 @@ public class ManagementService {
         Map.entry("brands",spec("thuong_hieu","ten,mo_ta,logo,hien_thi","ten")),
         Map.entry("suppliers",spec("nha_cung_cap","ten,ma_so_thue,nguoi_lien_he,dien_thoai,email,dia_chi,trang_thai,loai_nha_cung_cap,trang_thai_xac_minh,ghi_chu_xac_minh","ten")),
         Map.entry("supplier-products",spec("nha_cung_cap_san_pham","nha_cung_cap_id,san_pham_id,gia_nhap_tham_khao","nha_cung_cap_id,san_pham_id")),
-        Map.entry("promotions",spec("khuyen_mai","ma_code,ten,mo_ta,loai_giam,gia_tri_giam,giam_toi_da,don_toi_thieu,bat_dau,ket_thuc,gioi_han_su_dung,gioi_han_moi_khach,pham_vi_ap_dung,trang_thai","ten,loai_giam,gia_tri_giam,bat_dau,ket_thuc")),
+        Map.entry("promotions",spec("khuyen_mai","loai_chuong_trinh,ma_code,ten,mo_ta,loai_giam,gia_tri_giam,giam_toi_da,don_toi_thieu,bat_dau,ket_thuc,gioi_han_su_dung,gioi_han_moi_khach,pham_vi_ap_dung,trang_thai","ten,loai_giam,gia_tri_giam,bat_dau,ket_thuc")),
         Map.entry("promotion-scopes",spec("pham_vi_khuyen_mai","khuyen_mai_id,san_pham_id,loai_san_pham_id,thuong_hieu_id","khuyen_mai_id"))
     );
     private final Db db; private final Access access;
@@ -31,9 +32,10 @@ public class ManagementService {
     public Object list(String name,int page,int size) {
         if(name.equals("categories")) return db.page("select * from loai_san_pham where deleted_at is null order by id desc","select count(*) from loai_san_pham where deleted_at is null",List.of(),page,size);
         if(name.equals("products")) return db.page("select * from san_pham where deleted_at is null order by id desc","select count(*) from san_pham where deleted_at is null",List.of(),page,size);
+        if(name.equals("promotions")) return db.page("select * from khuyen_mai where deleted_at is null order by id desc","select count(*) from khuyen_mai where deleted_at is null",List.of(),page,size);
         var r=resource(name); String order=name.equals("supplier-products")?"nha_cung_cap_id,san_pham_id":"id desc"; return db.page("select * from "+r.table()+" order by "+order,"select count(*) from "+r.table(),List.of(),page,size);
     }
-    public Object detail(String name,long id) { if(name.equals("supplier-products")) throw ApiException.bad("Use /supplier-products/{supplierId}/{productId}"); return db.one("select * from "+resource(name).table()+" where id=?"+(Set.of("products","categories").contains(name)?" and deleted_at is null":""),id); }
+    public Object detail(String name,long id) { if(name.equals("supplier-products")) throw ApiException.bad("Use /supplier-products/{supplierId}/{productId}"); return db.one("select * from "+resource(name).table()+" where id=?"+(Set.of("products","categories","promotions").contains(name)?" and deleted_at is null":""),id); }
     private void categoryAssignment(Object category,boolean retainExisting) {
         var row=db.one("select deleted_at from loai_san_pham where id=? for update",category);
         if(row.get("deleted_at")!=null && !retainExisting)
@@ -58,7 +60,7 @@ public class ManagementService {
             var v=body.get(key);
             if(v instanceof Map || v instanceof List || (r.required().contains(key) && (v==null || v.toString().isBlank()))) throw ApiException.bad("Giá trị không hợp lệ: "+key);
         }
-        if(id!=null) db.one("select id from "+r.table()+" where id=?"+(Set.of("products","categories").contains(name)?" and deleted_at is null":"")+" for update",id);
+        if(id!=null) db.one("select id from "+r.table()+" where id=?"+(Set.of("products","categories","promotions").contains(name)?" and deleted_at is null":"")+" for update",id);
         if(body.get("loai_san_pham_id")!=null) {
             boolean retain=id!=null && Set.of("products","promotion-scopes").contains(name)
                 && db.number("select count(*) from "+r.table()+" where id=? and loai_san_pham_id=?",id,body.get("loai_san_pham_id"))>0;
@@ -105,7 +107,7 @@ public class ManagementService {
                 body.put("trang_thai_xac_minh",verification);
             }
         }
-        if(name.equals("promotions") && (id==null || body.containsKey("pham_vi_ap_dung")) && !Set.of("CATEGORY","BRAND").contains(Objects.toString(body.get("pham_vi_ap_dung"),"")))
+        if(name.equals("promotions") && (id==null || body.containsKey("pham_vi_ap_dung")) && !Set.of("CATEGORY","BRAND","PRODUCT","ALL").contains(Objects.toString(body.get("pham_vi_ap_dung"),"")))
             throw ApiException.bad("Mã khuyến mãi chỉ áp dụng cho loại sản phẩm hoặc thương hiệu.");
         if(name.equals("promotion-scopes") && body.get("san_pham_id")!=null)
             throw ApiException.bad("Chỉ chọn phạm vi theo loại sản phẩm hoặc thương hiệu.");
@@ -138,6 +140,10 @@ public class ManagementService {
                 throw ApiException.bad("Hãy ngừng kinh doanh sản phẩm trước khi xóa.");
             // Keep packages and identities referenced by orders, receipts and financial reports.
             db.jdbc().update("update san_pham set deleted_at=now(),hien_thi=false where id=?",id);
+        } else if(name.equals("promotions")) {
+            if(!access.admin()) throw new org.springframework.security.access.AccessDeniedException("Admin required");
+            db.one("select id from khuyen_mai where id=? and deleted_at is null for update",id);
+            db.jdbc().update("update khuyen_mai set deleted_at=now(),trang_thai='INACTIVE' where id=?",id);
         } else if(name.equals("categories")) {
             db.one("select id from loai_san_pham where id=? and deleted_at is null for update",id);
             db.jdbc().update("update loai_san_pham set deleted_at=now(),hien_thi=false where id=?",id);
@@ -274,39 +280,65 @@ public class ManagementService {
         return switch(scope) { case "PRODUCT" -> "san_pham_id"; case "CATEGORY" -> "loai_san_pham_id"; case "BRAND" -> "thuong_hieu_id"; default -> throw ApiException.bad("Phạm vi không hợp lệ"); };
     }
     public Object promotions(int page,int size) {
-        var result=db.page("select p.*,(select count(*) from su_dung_khuyen_mai u where u.khuyen_mai_id=p.id and u.trang_thai='APPLIED') as luot_da_dung from khuyen_mai p order by p.id desc","select count(*) from khuyen_mai",List.of(),page,size);
+        var result=db.page("select p.*,(select count(*) from su_dung_khuyen_mai u where u.khuyen_mai_id=p.id and u.trang_thai='APPLIED') as luot_da_dung from khuyen_mai p where p.deleted_at is null order by p.id desc","select count(*) from khuyen_mai where deleted_at is null",List.of(),page,size);
         @SuppressWarnings("unchecked") var items=(List<Map<String,Object>>)result.get("items");
         for(var item:items) item.put("scope_ids","ALL".equals(item.get("pham_vi_ap_dung"))?List.of():db.jdbc().queryForList("select "+scopeColumn(item.get("pham_vi_ap_dung").toString())+" from pham_vi_khuyen_mai where khuyen_mai_id=? and "+scopeColumn(item.get("pham_vi_ap_dung").toString())+" is not null order by id",Long.class,item.get("id")));
+        for(var item:items) item.put("product_prices",db.rows("select quy_cach_id as package_id,gia_khuyen_mai as price from gia_khuyen_mai_san_pham where khuyen_mai_id=? order by quy_cach_id",item.get("id")));
         return result;
     }
     @Transactional public Object promotionEditor(Long id,ManagementController.PromotionEditor r) {
-        if(!Set.of("CATEGORY","BRAND").contains(r.scope())) throw ApiException.bad("Chỉ chọn loại sản phẩm hoặc thương hiệu.");
+        String kind=Objects.toString(r.kind(),"LEGACY");
         if(!r.endsAt().isAfter(r.startsAt())) throw ApiException.bad("Thời gian kết thúc phải sau thời gian bắt đầu");
         if("PERCENT".equals(r.discountType()) && r.value().compareTo(new java.math.BigDecimal("100"))>0) throw ApiException.bad("Mức giảm phần trăm không vượt quá 100%");
+        if("LEGACY".equals(kind) && !Set.of("CATEGORY","BRAND").contains(r.scope())) throw ApiException.bad("Chọn loại sản phẩm hoặc thương hiệu.");
+        if("ORDER_THRESHOLD".equals(kind) && (!"PERCENT".equals(r.discountType()) || r.minimumOrder().signum()<=0 || !"ALL".equals(r.scope())))
+            throw ApiException.bad("Khuyến mãi theo mốc hóa đơn phải giảm phần trăm, có mốc tối thiểu và áp dụng toàn đơn.");
+        if("VOUCHER".equals(kind) && (!"FIXED".equals(r.discountType()) || !"ALL".equals(r.scope()) || r.minimumOrder().signum()!=0 || r.maxDiscount()!=null))
+            throw ApiException.bad("Voucher giảm tiền áp dụng toàn đơn, không có mốc tối thiểu hay trần giảm riêng.");
+        if("PRODUCT_PRICE".equals(kind) && (!"PRODUCT".equals(r.scope()) || r.productPrices()==null || r.productPrices().isEmpty()))
+            throw ApiException.bad("Chọn sản phẩm, quy cách và giá khuyến mãi.");
         var ids=new LinkedHashSet<>(r.scopeIds());
-        if(!"ALL".equals(r.scope()) && ids.isEmpty()) throw ApiException.bad("Chọn ít nhất một đối tượng áp dụng");
+        if("LEGACY".equals(kind) && ids.isEmpty()) throw ApiException.bad("Chọn ít nhất một đối tượng áp dụng");
         if("ALL".equals(r.scope()) && !ids.isEmpty()) throw ApiException.bad("Phạm vi toàn bộ đơn không nhận danh sách đối tượng");
         if(id!=null) {
-            db.one("select id from khuyen_mai where id=? for update",id);
-            if(db.number("select count(*) from uu_dai_so_luong where khuyen_mai_id=?",id)>0) throw ApiException.bad("Mã này có quy tắc tặng hàng riêng; không sửa bằng form mã giảm giá");
+            var old=db.one("select * from khuyen_mai where id=? and deleted_at is null for update",id);
+            if(db.number("select count(*) from uu_dai_so_luong where khuyen_mai_id=?",id)>0) throw ApiException.bad("Mã này có quy tắc tặng hàng riêng.");
+            if(!kind.equals(old.get("loai_chuong_trinh")) && db.number("select count(*) from don_hang where khuyen_mai_id=?",id)>0)
+                throw ApiException.bad("Chương trình đã có đơn sử dụng; hãy tạo chương trình mới khi đổi loại.");
         }
-        if(!ids.isEmpty()) {
-            String table=switch(r.scope()) { case "PRODUCT" -> "san_pham"; case "CATEGORY" -> "loai_san_pham"; case "BRAND" -> "thuong_hieu"; default -> throw ApiException.bad("Phạm vi không hợp lệ"); };
-            for(Long selected:ids) {
-                if("CATEGORY".equals(r.scope())) categoryAssignment(selected,id!=null && db.number("select count(*) from pham_vi_khuyen_mai where khuyen_mai_id=? and loai_san_pham_id=?",id,selected)>0);
-                else db.one("select id from "+table+" where id=?",selected);
+        if("PRODUCT_PRICE".equals(kind)) {
+            ids.clear();
+            var packages=new HashSet<Long>();
+            for(var price:r.productPrices()) {
+                if(!packages.add(price.packageId())) throw ApiException.bad("Quy cách bị chọn trùng.");
+                var pack=db.one("select q.* from quy_cach_san_pham q join san_pham s on s.id=q.san_pham_id where q.id=? and q.dang_ban and s.deleted_at is null for update of q",price.packageId());
+                if(price.price().signum()<=0 || price.price().compareTo(Db.money(pack,"gia_ban"))>=0)
+                    throw ApiException.bad("Giá khuyến mãi phải lớn hơn 0 và nhỏ hơn giá bán gốc.");
+                ids.add(Db.n(pack,"san_pham_id"));
             }
+        } else if(!"LEGACY".equals(kind) && r.productPrices()!=null && !r.productPrices().isEmpty()) {
+            throw ApiException.bad("Chỉ khuyến mãi sản phẩm mới được đặt giá riêng.");
+        }
+        if("LEGACY".equals(kind)) for(Long selected:ids) {
+            if("CATEGORY".equals(r.scope())) categoryAssignment(selected,id!=null && db.number("select count(*) from pham_vi_khuyen_mai where khuyen_mai_id=? and loai_san_pham_id=?",id,selected)>0);
+            else db.one("select id from thuong_hieu where id=?",selected);
         }
         var fields=new LinkedHashMap<String,Object>();
         fields.put("ma_code",r.code().toUpperCase(Locale.ROOT)); fields.put("ten",r.fullName().trim()); fields.put("mo_ta",optional(r.description()));
+        fields.put("loai_chuong_trinh",kind);
         fields.put("loai_giam",r.discountType()); fields.put("gia_tri_giam",r.value()); fields.put("giam_toi_da",r.maxDiscount()); fields.put("don_toi_thieu",r.minimumOrder());
-        fields.put("bat_dau",r.startsAt().toString()); fields.put("ket_thuc",r.endsAt().toString()); fields.put("gioi_han_su_dung",r.totalLimit()); fields.put("gioi_han_moi_khach",r.customerLimit());
+        fields.put("bat_dau",r.startsAt().toString()); fields.put("ket_thuc",r.endsAt().toString()); fields.put("gioi_han_su_dung",r.totalLimit());
+        fields.put("gioi_han_moi_khach","VOUCHER".equals(kind)?Integer.valueOf(1):r.customerLimit());
         fields.put("pham_vi_ap_dung",r.scope()); fields.put("trang_thai",r.status());
         @SuppressWarnings("unchecked") var row=(Map<String,Object>)save("promotions",id,fields);
         long result=Db.n(row,"id");
         db.jdbc().update("delete from pham_vi_khuyen_mai where khuyen_mai_id=?",result);
         for(Long selected:ids) db.jdbc().update("insert into pham_vi_khuyen_mai(khuyen_mai_id,"+scopeColumn(r.scope())+") values (?,?)",result,selected);
+        db.jdbc().update("delete from gia_khuyen_mai_san_pham where khuyen_mai_id=?",result);
+        if("PRODUCT_PRICE".equals(kind)) for(var price:r.productPrices())
+            db.jdbc().update("insert into gia_khuyen_mai_san_pham(khuyen_mai_id,quy_cach_id,gia_khuyen_mai) values (?,?,?)",result,price.packageId(),price.price());
         row.put("scope_ids",List.copyOf(ids));
+        row.put("product_prices",db.rows("select quy_cach_id as package_id,gia_khuyen_mai as price from gia_khuyen_mai_san_pham where khuyen_mai_id=?",result));
         return row;
     }
 

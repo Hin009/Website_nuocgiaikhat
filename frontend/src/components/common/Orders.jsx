@@ -1,6 +1,7 @@
-import { Fragment, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Search, ShoppingBag, ArrowLeft, PackageCheck } from 'lucide-react';
+import { Fragment, useRef, useState } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { ChevronDown, Search, ShoppingBag, ArrowLeft, PackageCheck, Eye, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOrders, useAction } from '@/hooks/useData';
 import { orderService, transitions, isMock } from '@/services';
@@ -11,19 +12,46 @@ import { DrinkArt } from '@/components/customer/DrinkArt';
 import { money, date, normalize, statusLabels, paymentMethodLabels } from '@/utils/format';
 import ReportPeriodFilter from '@/pages/admin/ReportPeriodFilter';
 import { createReportPeriod, reportPeriodBounds, isWithinReportPeriod } from '@/utils/reports';
+import './orders.css';
+
 export function OrdersPage({ admin = false }) {
   const { user } = useAuth();
   const query = useOrders(user);
   const [q, setQ] = useState('');
   const [period, setPeriod] = useState(createReportPeriod);
   const periodBounds = reportPeriodBounds(period);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState(
     statusLabels[params.get('status')] ? params.get('status') : '',
   );
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState(null);
-  const toggleOrder = (id) => setExpandedId((previous) => (previous === id ? null : id));
+  const triggerRef = useRef(null);
+  const selectedId = admin ? params.get('order') : expandedId;
+  const closeOrder = () =>
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('order');
+        return next;
+      },
+      { replace: true },
+    );
+  const toggleOrder = (id, event) => {
+    if (!admin) {
+      setExpandedId((previous) => (previous === id ? null : id));
+      return;
+    }
+    triggerRef.current = event.currentTarget;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('order', id);
+        return next;
+      },
+      { replace: !!selectedId },
+    );
+  };
   const orders = (query.data || []).filter(
     (o) =>
       normalize(
@@ -34,6 +62,11 @@ export function OrdersPage({ admin = false }) {
       (!status || o.status === status) &&
       isWithinReportPeriod(o.createdAt, periodBounds),
   );
+  const activeOrders = orders.filter((order) => order.status !== 'CANCELLED');
+  const totalValue = activeOrders.reduce((sum, order) => sum + (Number(order.total) || 0), 0);
+  const completedValue = activeOrders
+    .filter((order) => order.status === 'COMPLETED')
+    .reduce((sum, order) => sum + (Number(order.total) || 0), 0);
   const current = Math.min(page, Math.max(1, Math.ceil(orders.length / 8)));
   return (
     <>
@@ -41,7 +74,28 @@ export function OrdersPage({ admin = false }) {
         title={admin ? 'Quản lý đơn hàng' : 'Đơn hàng của tôi'}
         description="Theo dõi và xem chi tiết các đơn hàng."
       />
-      <div className="data-panel">
+      <div
+        className={admin ? 'data-panel order-management' : 'data-panel'}
+        data-detail-open={admin && !!selectedId}
+      >
+        {admin && (
+          <dl
+            className="order-overview"
+            aria-label="Thông tin chung đơn hàng"
+            aria-busy={query.isPending}
+          >
+            <div>
+              <dt>Tổng giá trị đơn hàng</dt>
+              <dd>{query.isSuccess ? money(totalValue) : '—'}</dd>
+              <small>Không gồm đơn đã hủy</small>
+            </div>
+            <div>
+              <dt>Giá trị đơn hoàn thành</dt>
+              <dd>{query.isSuccess ? money(completedValue) : '—'}</dd>
+              <small>Theo bộ lọc hiện tại</small>
+            </div>
+          </dl>
+        )}
         <div className="data-toolbar orders-toolbar">
           <div className="inline-search">
             <Search size={17} />
@@ -101,9 +155,8 @@ export function OrdersPage({ admin = false }) {
                     <tr>
                       <th>Mã đơn hàng</th>
                       {admin && <th>Khách hàng</th>}
-                      {admin && <th>Người xác nhận</th>}
                       <th>Ngày đặt</th>
-                      <th>Tổng tiền</th>
+                      <th className={admin ? 'order-money-cell' : undefined}>Tổng tiền</th>
                       <th>Trạng thái</th>
                       <th>
                         <span className="sr-only">Chi tiết</span>
@@ -113,13 +166,13 @@ export function OrdersPage({ admin = false }) {
                   <tbody>
                     {orders.slice((current - 1) * 8, current * 8).map((o) => (
                       <Fragment key={o.id}>
-                        <tr>
+                        <tr data-selected={admin && selectedId === o.id}>
                           <td>
                             <button
                               type="button"
                               className="order-id order-toggle"
-                              onClick={() => toggleOrder(o.id)}
-                              aria-expanded={expandedId === o.id}
+                              onClick={(event) => toggleOrder(o.id, event)}
+                              aria-expanded={selectedId === o.id}
                               aria-controls={'order-details-' + o.id}
                             >
                               #{o.id}
@@ -132,15 +185,8 @@ export function OrdersPage({ admin = false }) {
                               <small>{o.phone}</small>
                             </td>
                           )}
-                          {admin && (
-                            <td>
-                              {o.confirmedByName ||
-                                (o.status === 'PENDING' ? 'Chưa xác nhận' : 'Chưa ghi nhận')}
-                              {o.confirmedByCode && <small>{o.confirmedByCode}</small>}
-                            </td>
-                          )}
                           <td>{date(o.createdAt)}</td>
-                          <td>
+                          <td className={admin ? 'order-money-cell' : undefined}>
                             <strong>{money(o.total)}</strong>
                             {!isMock &&
                               o.payments?.map((p) => (
@@ -158,22 +204,36 @@ export function OrdersPage({ admin = false }) {
                           <td>
                             <StatusBadge status={o.status} />
                           </td>
-                          <td>
-                            <button
-                              type="button"
-                              className="icon-button order-expand"
-                              aria-label={'Chi tiết đơn ' + o.id}
-                              aria-expanded={expandedId === o.id}
-                              aria-controls={'order-details-' + o.id}
-                              onClick={() => toggleOrder(o.id)}
-                            >
-                              <ChevronDown size={18} />
-                            </button>
+                          <td className={admin ? 'order-view-cell' : undefined}>
+                            {admin ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="order-view-button"
+                                aria-label={'Chi tiết đơn ' + o.id}
+                                aria-expanded={selectedId === o.id}
+                                aria-controls={'order-details-' + o.id}
+                                onClick={(event) => toggleOrder(o.id, event)}
+                              >
+                                <Eye size={14} /> Xem chi tiết
+                              </Button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="icon-button order-expand"
+                                aria-label={'Chi tiết đơn ' + o.id}
+                                aria-expanded={selectedId === o.id}
+                                aria-controls={'order-details-' + o.id}
+                                onClick={(event) => toggleOrder(o.id, event)}
+                              >
+                                <ChevronDown size={18} />
+                              </button>
+                            )}
                           </td>
                         </tr>
-                        {expandedId === o.id && (
+                        {!admin && expandedId === o.id && (
                           <tr className="order-expanded-row">
-                            <td colSpan={admin ? 7 : 5}>
+                            <td colSpan={5}>
                               <section
                                 id={'order-details-' + o.id}
                                 className="order-inline-details"
@@ -207,12 +267,57 @@ export function OrdersPage({ admin = false }) {
           )}
         </QueryState>
       </div>
+      {admin && (
+        <DialogPrimitive.Root
+          modal={false}
+          open={!!selectedId}
+          onOpenChange={(open) => {
+            if (!open) closeOrder();
+          }}
+        >
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Content
+              className="dialog-content order-drawer"
+              onInteractOutside={(event) => event.preventDefault()}
+              onCloseAutoFocus={(event) => {
+                if (triggerRef.current?.isConnected) {
+                  event.preventDefault();
+                  triggerRef.current.focus();
+                }
+              }}
+            >
+              <div className="dialog-heading">
+                <div>
+                  <DialogPrimitive.Title>Chi tiết đơn hàng</DialogPrimitive.Title>
+                  <DialogPrimitive.Description>
+                    Thông tin và trạng thái xử lý đơn hàng.
+                  </DialogPrimitive.Description>
+                </div>
+                <DialogPrimitive.Close className="icon-button" aria-label="Đóng chi tiết đơn hàng">
+                  <X size={20} />
+                </DialogPrimitive.Close>
+              </div>
+              <section
+                id={'order-details-' + selectedId}
+                className="order-drawer-body"
+                aria-label={'Chi tiết đơn ' + selectedId}
+              >
+                <OrderDetails key={selectedId} id={selectedId} admin inline />
+              </section>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      )}
     </>
   );
 }
 export function OrderDetailPage({ admin = false }) {
   const { id } = useParams();
-  return <OrderDetails key={id} id={id} admin={admin} />;
+  return admin ? (
+    <Navigate to={'/admin/orders?order=' + encodeURIComponent(id)} replace />
+  ) : (
+    <OrderDetails key={id} id={id} />
+  );
 }
 function OrderDetails({ id, admin = false, inline = false }) {
   const { user } = useAuth();

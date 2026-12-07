@@ -82,3 +82,42 @@ export function isWithinReportPeriod(value, bounds) {
     timestamp <= new Date(bounds.to + 'T23:59:59.999+07:00').getTime()
   );
 }
+
+// Order quantities are already converted to individual units by the order mapper.
+export function rankBestSellingProducts(orders, products = [], limit = 4) {
+  const catalog = new Map(products.map((product) => [String(product.id), product]));
+  const totals = new Map();
+  for (const order of orders) {
+    if (order.status !== 'COMPLETED') continue;
+    for (const line of order.items || []) {
+      if (line.productId == null) continue;
+      const quantity = Number(line.quantity);
+      if (!Number.isFinite(quantity) || quantity <= 0) continue;
+      const id = String(line.productId);
+      const existing = totals.get(id);
+      if (existing) existing.quantity += quantity;
+      else
+        totals.set(id, {
+          product: catalog.get(id) || {
+            id,
+            name: line.name || 'Sản phẩm #' + id,
+            volume: line.volume || '',
+            imageUrl: line.imageUrl || '',
+            art: line.art || 'bottle',
+            color: line.color || '#61846b',
+            accent: line.accent || '#edf2df',
+            label: line.name || 'WaterBus',
+          },
+          inCatalog: catalog.has(id),
+          quantity,
+        });
+    }
+  }
+  return [...totals.values()]
+    .sort(
+      (a, b) =>
+        b.quantity - a.quantity ||
+        String(a.product.id).localeCompare(String(b.product.id), 'en', { numeric: true }),
+    )
+    .slice(0, limit);
+}

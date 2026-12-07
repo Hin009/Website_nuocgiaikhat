@@ -29,6 +29,7 @@ export default function ApiCheckoutVouchers({
   const changeOpen = (next) => {
     if (pending) return;
     if (next) {
+      promotions.refetch?.();
       setDraft(code);
       setInput('');
       setError('');
@@ -161,6 +162,9 @@ export default function ApiCheckoutVouchers({
                           ? ` · Giảm tối đa ${money(promotion.giam_toi_da)}`
                           : ''}
                       </small>
+                      {promotion.loai_chuong_trinh === 'VOUCHER' && (
+                        <small>Mỗi khách chỉ dùng một lần. Đã sử dụng sẽ không thể dùng lại.</small>
+                      )}
                       {promotion.ket_thuc && (
                         <small className="checkout-voucher-expiry">
                           HSD: {promotionExpiry(promotion.ket_thuc)}

@@ -691,7 +691,7 @@ class BackendIntegrationTest {
         receive(20); long id=checkout(); assertEquals(20,stock());
         as(admin); orders.transition(id,"DANG_CHUAN_BI",null); assertEquals(18,stock());
         orders.transition(id,"DANG_CHUAN_BI",null); assertEquals(18,stock());
-        assertNotNull(billing.invoice(id,null));
+        assertThrows(ApiException.class,()->billing.invoice(id,null));
         orders.transition(id,"DA_HUY",null); assertEquals(20,stock());
         orders.transition(id,"DA_HUY",null); assertEquals(20,stock());
         assertEquals("CANCELLED",db.one("select trang_thai from hoa_don where don_hang_id=?",id).get("trang_thai"));
@@ -918,4 +918,176 @@ class BackendIntegrationTest {
             .content("{\"supplierId\":"+supplier+",\"items\":[{\"packageId\":"+pack+",\"quantity\":1,\"unitCost\":8000}]}"))
             .andExpect(status().isForbidden());
     }
+
+    @Autowired vn.drinkstore.management.ManagementService campaignManagement;
+    @Autowired vn.drinkstore.catalog.CatalogController campaignCatalog;
+    @Autowired PromotionService campaignDiscounts;
+    long campaign(String kind,String code,BigDecimal value,BigDecimal minimum,List<vn.drinkstore.management.ManagementController.PromotionPrice> prices) {
+        var request=new vn.drinkstore.management.ManagementController.PromotionEditor(code,"Campaign "+code,"Test",
+            "ORDER_THRESHOLD".equals(kind)?"PERCENT":"FIXED",value,null,minimum,
+            java.time.OffsetDateTime.now().minusDays(1),java.time.OffsetDateTime.now().plusDays(7),
+            null,null,"PRODUCT_PRICE".equals(kind)?"PRODUCT":"ALL",List.of(),"ACTIVE",kind,prices);
+        return Db.n((Map<String,Object>)campaignManagement.promotionEditor(null,request),"id");
+    }
+    @Test void campaignDirectPriceIsUsedByCatalogCartAndOrder() {
+        receive(20); as(admin);
+        BigDecimal original=Db.money(db.one("select gia_ban from quy_cach_san_pham where id=?",pack),"gia_ban");
+        BigDecimal sale=original.multiply(new BigDecimal("0.8")).setScale(2);
+        long promo=campaign("PRODUCT_PRICE","DIRECT-TEST",BigDecimal.ONE,BigDecimal.ZERO,List.of(new vn.drinkstore.management.ManagementController.PromotionPrice(pack,sale)));
+        var productView=(Map<String,Object>)campaignCatalog.product(product);
+        var packages=(List<Map<String,Object>>)productView.get("packages");
+        var option=packages.stream().filter(p->Db.n(p,"id")==pack).findFirst().orElseThrow();
+        assertEquals(0,sale.compareTo(Db.money(option,"gia_ban")));
+        assertEquals(0,original.compareTo(Db.money(option,"gia_goc")));
+        assertTrue(((List<Map<String,Object>>)campaignCatalog.promotions(account)).stream().noneMatch(p->Db.n(p,"id")==promo));
+        as(account); carts.put(customer,pack,2);
+        assertEquals(0,sale.multiply(new BigDecimal("2")).compareTo((BigDecimal)orders.quote(customer,List.of(pack),null).get("subtotal")));
+        var order=(Map<String,Object>)orders.checkoutOnce(customer,address,"","COD",null,List.of(pack),UUID.randomUUID(),"direct");
+        assertEquals(0,sale.compareTo(Db.money(db.one("select don_gia from chi_tiet_don_hang where don_hang_id=?",order.get("id")),"don_gia")));
+        db.jdbc().update("update khuyen_mai set trang_thai='INACTIVE' where id=?",promo);
+        assertEquals(0,original.compareTo(db.jdbc().queryForObject("select gia_ban_khuyen_mai(?)",BigDecimal.class,pack)));
+    }
+    @Test void campaignThresholdPercentRequiresMinimumAndUsesDiscountedSubtotal() {
+        receive(20); as(admin);
+        BigDecimal base=Db.money(db.one("select gia_ban from quy_cach_san_pham where id=?",pack),"gia_ban");
+        BigDecimal sale=base.multiply(new BigDecimal("0.8")).setScale(2);
+        campaign("PRODUCT_PRICE","DIRECT-THRESHOLD",BigDecimal.ONE,BigDecimal.ZERO,List.of(new vn.drinkstore.management.ManagementController.PromotionPrice(pack,sale)));
+        campaign("ORDER_THRESHOLD","THRESHOLD20",new BigDecimal("20"),sale.multiply(new BigDecimal("2")),List.of());
+        as(account); carts.put(customer,pack,1);
+        assertThrows(ApiException.class,()->orders.quote(customer,List.of(pack),"THRESHOLD20"));
+        carts.put(customer,pack,2);
+        var quote=orders.quote(customer,List.of(pack),"THRESHOLD20");
+        assertEquals(0,sale.multiply(new BigDecimal("2")).compareTo((BigDecimal)quote.get("subtotal")));
+        assertEquals(0,sale.multiply(new BigDecimal("0.4")).setScale(2).compareTo((BigDecimal)quote.get("discount")));
+    }
+    @Test void campaignFixedVoucherDisappearsAndCannotBeReusedEvenAfterCancellation() {
+        receive(20); as(admin);
+        long promo=campaign("VOUCHER","ONCE5000",new BigDecimal("5000"),BigDecimal.ZERO,List.of());
+        assertEquals(1,db.number("select gioi_han_moi_khach from khuyen_mai where id=?",promo));
+        assertTrue(((List<Map<String,Object>>)campaignCatalog.promotions(account)).stream().anyMatch(p->Db.n(p,"id")==promo));
+        as(account); carts.put(customer,pack,2);
+        var order=(Map<String,Object>)orders.checkoutOnce(customer,address,"","COD","ONCE5000",List.of(pack),UUID.randomUUID(),"once");
+        long orderId=Db.n(order,"id");
+        assertFalse(((List<Map<String,Object>>)campaignCatalog.promotions(account)).stream().anyMatch(p->Db.n(p,"id")==promo));
+        carts.put(customer,pack,2);
+        assertThrows(ApiException.class,()->orders.quote(customer,List.of(pack),"ONCE5000"));
+        as(admin); orders.transition(orderId,"DANG_CHUAN_BI",null);
+        assertEquals(1,db.number("select count(*) from su_dung_khuyen_mai where don_hang_id=?",orderId));
+        orders.transition(orderId,"DA_HUY",null);
+        assertFalse(((List<Map<String,Object>>)campaignCatalog.promotions(account)).stream().anyMatch(p->Db.n(p,"id")==promo));
+        as(account); assertThrows(ApiException.class,()->orders.quote(customer,List.of(pack),"ONCE5000"));
+        var newAccount=auth.register("voucher-other@test.invalid","TestPass123!","Other customer");
+        long other=Db.n(newAccount,"id");
+        long otherCustomer=db.number("select id from khach_hang where tai_khoan_id=?",other);
+        assertTrue(((List<Map<String,Object>>)campaignCatalog.promotions(other)).stream().anyMatch(p->Db.n(p,"id")==promo));
+        carts.put(otherCustomer,pack,1);
+        assertEquals(0,new BigDecimal("5000").compareTo((BigDecimal)orders.quote(otherCustomer,List.of(pack),"ONCE5000").get("discount")));
+    }
+    @Test void campaignInvalidProductPriceRollsBack() {
+        receive(20); as(admin);
+        var base=Db.money(db.one("select gia_ban from quy_cach_san_pham where id=?",pack),"gia_ban");
+        assertThrows(ApiException.class,()->campaign("PRODUCT_PRICE","INVALIDPRICE",BigDecimal.ONE,BigDecimal.ZERO,List.of(new vn.drinkstore.management.ManagementController.PromotionPrice(pack,base))));
+        assertEquals(0,db.number("select count(*) from khuyen_mai where ma_code='INVALIDPRICE'"));
+    }
+    @Test void campaignConcurrentUseAllowsOnlyOneOrder() throws Exception {
+        var tx=new org.springframework.transaction.support.TransactionTemplate(testTransactions);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        String code="RACE-"+UUID.randomUUID();
+        long[] fixture=tx.execute(status->{
+            var accountRow=auth.register("race-"+UUID.randomUUID()+"@test.invalid","TestPass123!","Race Customer");
+            long person=db.number("select id from khach_hang where tai_khoan_id=?",accountRow.get("id"));
+            long promo=db.id("insert into khuyen_mai(ma_code,ten,loai_giam,gia_tri_giam,don_toi_thieu,bat_dau,ket_thuc,pham_vi_ap_dung,trang_thai,loai_chuong_trinh,gioi_han_moi_khach) values (?,'Race','FIXED',5000,0,now()-interval '1 day',now()+interval '1 day','ALL','ACTIVE','VOUCHER',1) returning id",code);
+            return new long[]{person,promo};
+        });
+        var line=Map.<String,Object>of("gia_ban",new BigDecimal("100000"),"so_luong",1L,"san_pham_id",product,"loai_san_pham_id",1L,"thuong_hieu_id",1L);
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        var start=new java.util.concurrent.CountDownLatch(1);
+        var successes=new java.util.concurrent.atomic.AtomicInteger();
+        var rejected=new java.util.concurrent.atomic.AtomicInteger();
+        var jobs=new ArrayList<java.util.concurrent.Future<?>>();
+        try {
+            for(int i=0;i<2;i++) jobs.add(pool.submit(()->{
+                try {
+                    start.await();
+                    tx.executeWithoutResult(status->{
+                        campaignDiscounts.calculate(code,fixture[0],List.of(line),true);
+                        db.id("insert into don_hang(ma_don,kenh_ban,trang_thai,khach_hang_id,khuyen_mai_id,dia_chi_nhan) values (?,'ONLINE','CHO_XAC_NHAN',?,?,'Test address') returning id","RACE-"+UUID.randomUUID(),fixture[0],fixture[1]);
+                    });
+                    successes.incrementAndGet();
+                } catch(ApiException expected) { rejected.incrementAndGet(); }
+                catch(InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new RuntimeException(interrupted); }
+            }));
+            start.countDown();
+            for(var job:jobs) job.get(20,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(1,successes.get()); assertEquals(1,rejected.get());
+        } finally { pool.shutdownNow(); }
+    }
+
+
+    @Test void campaignDeletionRemovesProductDiscountAndPreventsReactivation() throws Exception {
+        receive(20); as(admin);
+        var base=Db.money(db.one("select gia_ban from quy_cach_san_pham where id=?",pack),"gia_ban");
+        long promo=campaign("PRODUCT_PRICE","DELETE-DIRECT",BigDecimal.ONE,BigDecimal.ZERO,List.of(new vn.drinkstore.management.ManagementController.PromotionPrice(pack,base.multiply(new BigDecimal("0.8")).setScale(2))));
+        String token=auth.login("admin@test.invalid","TestPass123!").get("accessToken").toString();
+        mvc.perform(delete("/api/v1/management/promotion-editor/"+promo).header("Authorization","Bearer "+token)).andExpect(status().isNoContent());
+        var saved=db.one("select * from khuyen_mai where id=?",promo);
+        assertNotNull(saved.get("deleted_at")); assertEquals("INACTIVE",saved.get("trang_thai"));
+        assertEquals(0,base.compareTo(db.jdbc().queryForObject("select gia_ban_khuyen_mai(?)",BigDecimal.class,pack)));
+        assertEquals(1,db.number("select count(*) from gia_khuyen_mai_san_pham where khuyen_mai_id=?",promo));
+        assertThrows(ApiException.class,()->campaignManagement.detail("promotions",promo));
+        as(admin); assertThrows(ApiException.class,()->campaignManagement.save("promotions",promo,Map.of("trang_thai","ACTIVE")));
+        mvc.perform(get("/api/v1/management/promotion-editor").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id == "+promo+")]").isEmpty());
+        mvc.perform(get("/api/v1/management/promotions").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id == "+promo+")]").isEmpty());
+        mvc.perform(delete("/api/v1/management/promotion-editor/"+promo).header("Authorization","Bearer "+token)).andExpect(status().isNotFound());
+        assertEquals(1,db.number("select count(*) from nhat_ky_hoat_dong where hanh_dong='DELETE' and doi_tuong='khuyen_mai' and doi_tuong_id=?",promo));
+    }
+    @Test void campaignDeletionPreservesOrdersAndPreviouslyAcceptedVoucher() {
+        receive(20); as(admin);
+        long promo=campaign("VOUCHER","DELETE-USED",new BigDecimal("5000"),BigDecimal.ZERO,List.of());
+        as(account); carts.put(customer,pack,2);
+        var order=(Map<String,Object>)orders.checkoutOnce(customer,address,"","COD","DELETE-USED",List.of(pack),UUID.randomUUID(),"delete-used");
+        long orderId=Db.n(order,"id");
+        as(admin); campaignManagement.delete("promotions",promo);
+        assertEquals(promo,db.number("select khuyen_mai_id from don_hang where id=?",orderId));
+        assertFalse(((List<Map<String,Object>>)campaignCatalog.promotions(account)).stream().anyMatch(p->Db.n(p,"id")==promo));
+        as(account); carts.put(customer,pack,1);
+        assertThrows(ApiException.class,()->orders.quote(customer,List.of(pack),"DELETE-USED"));
+        as(admin); orders.transition(orderId,"DANG_CHUAN_BI",null);
+        assertEquals(0,new BigDecimal("5000").compareTo(Db.money(db.one("select * from don_hang where id=?",orderId),"giam_gia")));
+        assertEquals(1,db.number("select count(*) from su_dung_khuyen_mai where khuyen_mai_id=? and don_hang_id=?",promo,orderId));
+        campaignManagement.delete("promotions",campaign("ORDER_THRESHOLD","DELETE-THRESHOLD",new BigDecimal("10"),new BigDecimal("200000"),List.of()));
+        assertEquals(1,db.number("select count(*) from hoa_don where don_hang_id=?",orderId));
+    }
+    @Test void campaignDeletionRequiresAdminPermission() throws Exception {
+        as(admin);
+        long promo=campaign("VOUCHER","DELETE-PERMISSION",new BigDecimal("5000"),BigDecimal.ZERO,List.of());
+        auth.createAccount("delete-staff@test.invalid","TestPass123!","NHAN_VIEN");
+        String token=auth.login("delete-staff@test.invalid","TestPass123!").get("accessToken").toString();
+        org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
+        mvc.perform(delete("/api/v1/management/promotion-editor/"+promo).header("Authorization","Bearer "+token)).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/v1/management/promotions/"+promo).header("Authorization","Bearer "+token)).andExpect(status().isForbidden());
+        assertNull(db.one("select deleted_at from khuyen_mai where id=?",promo).get("deleted_at"));
+    }
+
+
+    @Test void invoiceManagementListReturnsSuccessfulPaymentMethods() throws Exception {
+        receive(20); long orderId=checkout(); as(admin);
+        orders.transition(orderId,"DANG_CHUAN_BI",null);
+        orders.transition(orderId,"DANG_GIAO",null);
+        orders.transition(orderId,"DA_GIAO",null);
+        long payment=db.number("select id from thanh_toan where don_hang_id=?",orderId);
+        BigDecimal total=Db.money(db.one("select tong_tien from don_hang where id=?",orderId),"tong_tien");
+        BigDecimal half=total.divide(new BigDecimal("2"),2,java.math.RoundingMode.HALF_UP);
+        db.jdbc().update("update thanh_toan set so_tien=?,trang_thai='SUCCESS' where id=?",half,payment);
+        db.jdbc().update("insert into thanh_toan(don_hang_id,phuong_thuc,so_tien,trang_thai) values (?,'BANK_TRANSFER',?,'SUCCESS')",orderId,total.subtract(half));
+        db.jdbc().update("insert into thanh_toan(don_hang_id,phuong_thuc,so_tien,trang_thai) values (?,'MOMO',?,'FAILED')",orderId,total);
+        String token=auth.login("admin@test.invalid","TestPass123!").get("accessToken").toString();
+        mvc.perform(get("/api/v1/staff/invoices").header("Authorization","Bearer "+token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].don_hang_id").value(orderId))
+            .andExpect(jsonPath("$.items[0].payment_methods").value(org.hamcrest.Matchers.containsInAnyOrder("COD","BANK_TRANSFER")));
+        mvc.perform(get("/api/v1/staff/orders/"+orderId+"/invoice").header("Authorization","Bearer "+token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.ten_nguoi_lap").value("Admin Test"));
+    }
+
 }

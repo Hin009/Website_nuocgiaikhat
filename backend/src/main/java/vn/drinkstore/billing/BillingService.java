@@ -12,8 +12,13 @@ public class BillingService {
     public BillingService(Db db,Access access) { this.db=db; this.access=access; }
     public Object invoice(long order,Long customer) {
         var o=customer==null?db.one("select * from don_hang where id=?",order):db.one("select * from don_hang where id=? and khach_hang_id=?",order,customer);
-        var invoice=db.one("select * from hoa_don where don_hang_id=?",order);
-        invoice.put("discount",o.get("giam_gia")); invoice.put("shippingFee",o.get("phi_van_chuyen"));
+        if(customer==null && !Set.of("DA_GIAO","HOAN_TAT").contains(o.get("trang_thai"))) throw ApiException.missing();
+        var invoice=db.one("select h.*,d.ma_don,d.ten_nguoi_nhan,d.sdt_nguoi_nhan,d.dia_chi_nhan,d.trang_thai as trang_thai_don,n.ho_ten as ten_nguoi_lap from hoa_don h join don_hang d on d.id=h.don_hang_id left join nhan_vien n on n.id=h.nguoi_lap_id where h.don_hang_id=?",order);
+        if(customer==null && !"PAID".equals(invoice.get("trang_thai"))) throw ApiException.missing();
+        invoice.put("discount",invoice.get("giam_gia")); invoice.put("shippingFee",invoice.get("phi_van_chuyen"));
+        var payments=db.rows("select id,phuong_thuc,trang_thai,so_tien from thanh_toan where don_hang_id=? order by id",order);
+        if(customer==null && payments.stream().noneMatch(p -> "SUCCESS".equals(p.get("trang_thai")))) throw ApiException.missing();
+        invoice.put("payments",payments);
         invoice.put("items",db.jdbc().queryForList("select * from chi_tiet_hoa_don where hoa_don_id=? order by id",invoice.get("id")));
         invoice.put("history",db.jdbc().queryForList("select * from lich_su_hoa_don where hoa_don_id=? order by id",invoice.get("id"))); return invoice;
     }

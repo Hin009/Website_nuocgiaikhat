@@ -40,6 +40,7 @@ export function mapProduct(row, packages = [], brands = [], stock) {
     brandId: String(row.thuong_hieu_id),
     volume: row.dung_tich || '',
     price: Number(primary?.gia_ban || 0),
+    originalPrice: Number(primary?.gia_goc ?? primary?.gia_ban ?? 0),
     stock: Number(stock?.so_luong_co_ban ?? row.so_luong_co_ban ?? 0),
     lowStockThreshold: stock?.nguong_canh_bao == null ? null : Number(stock.nguong_canh_bao),
     description: row.mo_ta || '',
@@ -61,6 +62,7 @@ export function mapProduct(row, packages = [], brands = [], stock) {
       size: Number(q.he_so_quy_doi),
       unit: q.don_vi_tinh,
       price: Number(q.gia_ban),
+      originalPrice: Number(q.gia_goc ?? q.gia_ban),
       available: q.dang_ban !== false,
     })),
   };

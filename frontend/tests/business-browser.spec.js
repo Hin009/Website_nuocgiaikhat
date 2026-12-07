@@ -25,6 +25,8 @@ test('supplier management replaces creation in receipts and promotion editor sen
     const path = url.pathname.replace('/api/v1', '');
     const method = req.method();
     let data;
+    if (path === '/payments/notifications' || path.startsWith('/payments/events'))
+      return route.fulfill({ status: 403, json: {} });
     if (path === '/auth/login') data = { accessToken: 'browser-test-token', user };
     else if (path === '/auth/me') data = user;
     else if (path === '/staff/profile') data = { id: 1, ho_ten: 'Admin', dien_thoai: '0900000000' };
@@ -123,6 +125,7 @@ test('supplier management replaces creation in receipts and promotion editor sen
           ten: body.fullName,
           mo_ta: body.description,
           loai_giam: body.discountType,
+          loai_chuong_trinh: body.kind,
           gia_tri_giam: body.value,
           giam_toi_da: body.maxDiscount,
           don_toi_thieu: body.minimumOrder,
@@ -214,38 +217,27 @@ test('supplier management replaces creation in receipts and promotion editor sen
   ).toHaveCount(0);
   await expect(dialog.getByRole('link', { name: 'Đến quản lý nhà cung cấp' })).toBeVisible();
   await page.goto('/admin/promotions');
-  await page.getByRole('button', { name: 'Thêm mã khuyến mãi', exact: true }).click();
-  await dialog.getByLabel('Mã khuyến mãi', { exact: true }).fill('test10');
+  await page.getByRole('button', { name: 'Thêm khuyến mãi', exact: true }).click();
+  await dialog.getByLabel('Loại khuyến mãi').selectOption('ORDER_THRESHOLD');
+  await dialog.getByLabel('Mã voucher', { exact: true }).fill('test10');
   await dialog.getByLabel('Tên chương trình').fill('Mã giảm kiểm thử');
-  await expect(dialog.getByLabel('Phạm vi áp dụng').locator('option')).toHaveCount(2);
-  await dialog.getByLabel('Phạm vi áp dụng').selectOption('BRAND');
-  await dialog.getByLabel('Thương hiệu thử', { exact: true }).check();
-  await dialog.getByLabel('Phạm vi áp dụng').selectOption('CATEGORY');
-  await expect(dialog.getByText('Đã chọn 0', { exact: true })).toBeVisible();
-  await dialog.getByLabel('Tìm đối tượng áp dụng').fill('không có');
-  await expect(dialog.getByText('Không có kết quả phù hợp.')).toBeVisible();
-  await dialog.getByLabel('Tìm đối tượng áp dụng').fill('nước');
-  await dialog.getByLabel('Nước ngọt', { exact: true }).check();
-  await expect(dialog.getByText('Đã chọn 1', { exact: true })).toBeVisible();
+  await dialog.getByLabel('Mốc tiền hàng tối thiểu (đ)', { exact: true }).fill('200000');
   await dialog.getByLabel('Giảm tối đa (đ, để trống nếu không giới hạn)').fill('50000');
-  await expect(dialog.getByLabel('Giảm tối đa (đ, để trống nếu không giới hạn)')).toHaveValue(
-    '50.000',
-  );
-  await page.screenshot({ path: 'test-results/promotion-targets.png', fullPage: true });
-  await dialog.getByRole('button', { name: 'Lưu mã khuyến mãi', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Lưu khuyến mãi', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await page.getByRole('button', { name: 'Sửa TEST10', exact: true }).click();
-  await expect(dialog.getByLabel('Nước ngọt', { exact: true })).toBeChecked();
+  await expect(dialog.getByLabel('Loại khuyến mãi')).toHaveValue('ORDER_THRESHOLD');
   await dialog.getByLabel('Mức giảm (%)', { exact: true }).fill('15');
-  await dialog.getByRole('button', { name: 'Lưu mã khuyến mãi', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Lưu khuyến mãi', exact: true }).click();
   await expect(page.getByRole('cell', { name: /15%/ })).toBeVisible();
   await page.getByRole('button', { name: 'Ngừng áp dụng', exact: true }).click();
-  await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Cho phép áp dụng', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kích hoạt', exact: true })).toBeVisible();
   expect(writes.find((w) => w.path === '/management/promotion-editor').body).toMatchObject({
     code: 'TEST10',
-    scope: 'CATEGORY',
-    scopeIds: [1],
+    kind: 'ORDER_THRESHOLD',
+    scope: 'ALL',
+    scopeIds: [],
+    minimumOrder: 200000,
     maxDiscount: 50000,
     totalLimit: null,
   });
@@ -254,7 +246,7 @@ test('supplier management replaces creation in receipts and promotion editor sen
     nguoi_lien_he: 'Liên hệ đã sửa',
     trang_thai: 'NGUNG_HOP_TAC',
   });
-  expect(promotions[0]).toMatchObject({ gia_tri_giam: 15, trang_thai: 'INACTIVE', scope_ids: [1] });
+  expect(promotions[0]).toMatchObject({ gia_tri_giam: 15, trang_thai: 'INACTIVE', scope_ids: [] });
   expect(errors).toEqual([]);
   expect(unexpected).toEqual([]);
 });

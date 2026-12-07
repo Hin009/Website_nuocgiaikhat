@@ -127,3 +127,68 @@ export function localDateTime(value) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+
+export const promotionCampaignSchema = z
+  .object({
+    kind: z.enum(['PRODUCT_PRICE', 'ORDER_THRESHOLD', 'VOUCHER']),
+    code: z
+      .string()
+      .trim()
+      .min(1, 'Nhập mã chương trình.')
+      .max(60)
+      .regex(/^[A-Za-z0-9_-]+$/, 'Mã chỉ gồm chữ, số, dấu gạch ngang hoặc gạch dưới.')
+      .transform((v) => v.toUpperCase()),
+    fullName: z.string().trim().min(2, 'Nhập tên chương trình.').max(150),
+    description: z.string().trim().max(3000),
+    value: z.coerce.number().min(0.01, 'Mức giảm phải lớn hơn 0.').max(1e12).multipleOf(0.01),
+    minimumOrder: z.coerce.number().min(0).max(1e12).multipleOf(0.01),
+    maxDiscount: optionalNumber(),
+    startsAt: z
+      .string()
+      .refine((v) => Number.isFinite(new Date(v).getTime()), 'Chọn thời gian bắt đầu hợp lệ.'),
+    endsAt: z
+      .string()
+      .refine((v) => Number.isFinite(new Date(v).getTime()), 'Chọn thời gian kết thúc hợp lệ.'),
+    totalLimit: optionalNumber(true),
+    status: z.enum(['ACTIVE', 'INACTIVE']),
+    productPrices: z
+      .array(
+        z.object({
+          packageId: z.number().int().positive(),
+          price: z.coerce.number().min(0.01).max(1e12).multipleOf(0.01),
+        }),
+      )
+      .max(500),
+  })
+  .superRefine((v, ctx) => {
+    if (new Date(v.endsAt) <= new Date(v.startsAt))
+      ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'Kết thúc phải sau bắt đầu.' });
+    if (v.kind === 'ORDER_THRESHOLD') {
+      if (v.value > 100)
+        ctx.addIssue({ code: 'custom', path: ['value'], message: 'Mức giảm không vượt quá 100%.' });
+      if (v.minimumOrder <= 0)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['minimumOrder'],
+          message: 'Mốc tiền hàng phải lớn hơn 0.',
+        });
+    }
+    if (v.kind === 'PRODUCT_PRICE' && !v.productPrices.length)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['productPrices'],
+        message: 'Chọn ít nhất một sản phẩm / quy cách.',
+      });
+  })
+  .transform((v) => ({
+    ...v,
+    discountType: v.kind === 'ORDER_THRESHOLD' ? 'PERCENT' : 'FIXED',
+    value: v.kind === 'PRODUCT_PRICE' ? 1 : v.value,
+    minimumOrder: v.kind === 'ORDER_THRESHOLD' ? v.minimumOrder : 0,
+    maxDiscount: v.kind === 'ORDER_THRESHOLD' ? v.maxDiscount : null,
+    totalLimit: v.kind === 'PRODUCT_PRICE' ? null : v.totalLimit,
+    customerLimit: v.kind === 'VOUCHER' ? 1 : null,
+    scope: v.kind === 'PRODUCT_PRICE' ? 'PRODUCT' : 'ALL',
+    scopeIds: [],
+    productPrices: v.kind === 'PRODUCT_PRICE' ? v.productPrices : [],
+  }));

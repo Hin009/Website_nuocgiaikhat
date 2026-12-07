@@ -49,11 +49,18 @@ export default function ReportPeriodFilter({
   onChange,
   label = 'Lọc thời gian báo cáo',
   types = ['all', 'day', 'month', 'quarter', 'year'],
+  showTypeLabel = false,
 }) {
   const update = (key, next) => onChange({ ...value, [key]: next });
   return (
-    <div className="report-period-filter" role="group" aria-label={label}>
+    <div
+      className="report-period-filter"
+      role="group"
+      aria-label={label}
+      data-period-type={value.type}
+    >
       <label>
+        {showTypeLabel && <span>Lọc thời gian</span>}
         <select
           aria-label="Lọc theo"
           value={value.type}

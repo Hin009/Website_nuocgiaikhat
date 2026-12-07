@@ -124,10 +124,12 @@ public class OrderService {
     }
     private void confirmCoupon(Map<String,Object> order) {
         long id=Db.n(order,"id");
-        var selected=db.jdbc().queryForList("select p.ma_code from don_hang d join khuyen_mai p on p.id=d.khuyen_mai_id where d.id=?",id);
+        var selected=db.jdbc().queryForList("select p.id,p.ma_code,p.deleted_at from don_hang d join khuyen_mai p on p.id=d.khuyen_mai_id where d.id=? for update of p",id);
         if(selected.isEmpty()) return;
         var lines=db.jdbc().queryForList("select d.quy_cach_id,d.so_luong,d.don_gia as gia_ban,s.id as san_pham_id,s.loai_san_pham_id,s.thuong_hieu_id from chi_tiet_don_hang d join quy_cach_san_pham q on q.id=d.quy_cach_id join san_pham s on s.id=q.san_pham_id where d.don_hang_id=?",id);
-        var discount=promotions.calculate(selected.getFirst().get("ma_code").toString(),Db.n(order,"khach_hang_id"),lines,true);
+        var discount=selected.getFirst().get("deleted_at")!=null
+            ? new PromotionService.Discount(Db.n(selected.getFirst(),"id"),Db.money(order,"giam_gia"))
+            : promotions.calculate(selected.getFirst().get("ma_code").toString(),Db.n(order,"khach_hang_id"),lines,true,id);
         if(discount.amount().compareTo(Db.money(order,"giam_gia"))!=0) throw ApiException.bad("Khuyến mãi thay đổi; cần hủy và đặt lại đơn");
         db.jdbc().update("insert into su_dung_khuyen_mai(khuyen_mai_id,don_hang_id,khach_hang_id,so_tien_giam) values (?,?,?,?)",discount.promotionId(),id,order.get("khach_hang_id"),discount.amount());
     }

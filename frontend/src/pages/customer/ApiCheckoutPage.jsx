@@ -87,7 +87,12 @@ export default function ApiCheckoutPage() {
     enabled: !order && !cart.loading && selected.length > 0,
     staleTime: 0,
   });
-  const promotions = useQuery({ queryKey: ['promotions'], queryFn: catalogService.promotions });
+  const promotions = useQuery({
+    queryKey: ['promotions', user.id],
+    queryFn: catalogService.promotions,
+    refetchInterval: 10000,
+    staleTime: 0,
+  });
   const appliedPromotion = promotions.data?.find((promotion) => promotion.ma_code === coupon);
   const discountPercent =
     appliedPromotion?.loai_giam === 'PERCENT' ? Number(appliedPromotion.gia_tri_giam) : undefined;

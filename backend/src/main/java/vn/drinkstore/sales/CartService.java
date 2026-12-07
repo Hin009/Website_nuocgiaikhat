@@ -17,10 +17,10 @@ public class CartService {
     public List<Map<String,Object>> lines(long cart) {
         return db.jdbc().queryForList("""
             select c.id,c.quy_cach_id,c.so_luong,c.gia_tam_tinh,q.ten_quy_cach,q.don_vi_tinh,
-              q.he_so_quy_doi,q.gia_ban,q.gia_von,s.id as san_pham_id,s.ten,k.so_luong_co_ban,
+              q.he_so_quy_doi,gia_ban_khuyen_mai(q.id) as gia_ban,q.gia_von,s.id as san_pham_id,s.ten,k.so_luong_co_ban,
               s.trang_thai,s.loai_san_pham_id,s.thuong_hieu_id,
               (s.trang_thai='DANG_BAN' and s.hien_thi and l.hien_thi and b.hien_thi and q.dang_ban) as available,
-              (c.gia_tam_tinh<>q.gia_ban) as price_changed
+              (c.gia_tam_tinh<>gia_ban_khuyen_mai(q.id)) as price_changed
             from chi_tiet_gio_hang c join quy_cach_san_pham q on q.id=c.quy_cach_id
             join san_pham s on s.id=q.san_pham_id join so_luong_san_pham k on k.san_pham_id=s.id
             join loai_san_pham l on l.id=s.loai_san_pham_id
@@ -55,8 +55,8 @@ public class CartService {
     }
     @Transactional public Object put(long customer,long packageId,int quantity) {
         long cart=cart(customer);
-        var p=db.entity(vn.drinkstore.domain.QuyCachSanPham.class,"select * from quy_cach_san_pham where id=?",packageId);
-        db.jdbc().update("insert into chi_tiet_gio_hang(gio_hang_id,quy_cach_id,so_luong,gia_tam_tinh) values (?,?,?,?) on conflict(gio_hang_id,quy_cach_id) do update set so_luong=excluded.so_luong,gia_tam_tinh=excluded.gia_tam_tinh",cart,packageId,quantity,p.giaBan());
+        var p=db.one("select gia_ban_khuyen_mai(id) as gia_ban from quy_cach_san_pham where id=?",packageId);
+        db.jdbc().update("insert into chi_tiet_gio_hang(gio_hang_id,quy_cach_id,so_luong,gia_tam_tinh) values (?,?,?,?) on conflict(gio_hang_id,quy_cach_id) do update set so_luong=excluded.so_luong,gia_tam_tinh=excluded.gia_tam_tinh",cart,packageId,quantity,p.get("gia_ban"));
         validateStock(lines(cart));
         db.jdbc().update("update gio_hang set ngay_cap_nhat=now() where id=?",cart);
         return view(customer,null);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  rankBestSellingProducts,
   createReportPeriod,
   reportPeriodBounds,
   sortReportRows,
@@ -92,5 +93,54 @@ describe('order date filtering in Vietnam time', () => {
     expect(isWithinReportPeriod('invalid', bounds)).toBe(false);
     expect(isWithinReportPeriod('2026-11-11', { valid: false })).toBe(false);
     expect(isWithinReportPeriod('2026-11-11', { valid: true })).toBe(true);
+  });
+});
+
+describe('best selling products', () => {
+  it('adds numeric quantities across completed orders before sorting and limiting, including historical products', () => {
+    const orders = [
+      {
+        status: 'COMPLETED',
+        items: [
+          { productId: 10, quantity: '9' },
+          { productId: 2, quantity: '20' },
+          { productId: 3, quantity: 5 },
+          { productId: 4, name: 'Sản phẩm cũ', quantity: 30 },
+          { productId: 5, quantity: 20 },
+        ],
+      },
+      { status: 'COMPLETED', items: [{ productId: '10', quantity: '15' }] },
+      ...['PENDING', 'SHIPPING', 'CANCELLED', 'REJECTED'].map((status) => ({
+        status,
+        items: [{ productId: 3, quantity: 1000 }],
+      })),
+    ];
+    const products = [2, 3, 5, 10].map((id) => ({ id, name: 'Sản phẩm ' + id }));
+    const ranked = rankBestSellingProducts(orders, products);
+    expect(ranked.map((row) => [row.product.id, row.quantity])).toEqual([
+      ['4', 30],
+      [10, 24],
+      [2, 20],
+      [5, 20],
+    ]);
+    expect(ranked[0].product.name).toBe('Sản phẩm cũ');
+    expect(ranked[0].inCatalog).toBe(false);
+    expect(ranked[1].inCatalog).toBe(true);
+    expect(rankBestSellingProducts([...orders].reverse(), products)).toEqual(ranked);
+  });
+  it('does not display invalid or zero sales', () => {
+    expect(
+      rankBestSellingProducts([
+        {
+          status: 'COMPLETED',
+          items: [
+            { productId: 1, quantity: NaN },
+            { productId: 2, quantity: 0 },
+            { productId: 3, quantity: Infinity },
+            { productId: 4, quantity: -1 },
+          ],
+        },
+      ]),
+    ).toEqual([]);
   });
 });

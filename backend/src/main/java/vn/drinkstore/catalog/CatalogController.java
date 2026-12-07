@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.*;
 import vn.drinkstore.common.*;
 
 @RestController
+@org.springframework.context.annotation.DependsOn("promotionDeletionSchema")
 @RequestMapping("/api/v1/catalog")
 public class CatalogController {
     private final Db db;
@@ -46,18 +47,18 @@ public class CatalogController {
         if(brandId!=null) { where+=" and s.thuong_hieu_id=?"; args.add(brandId); }
         if(inStock!=null) where+=inStock?" and k.so_luong_co_ban>0":" and k.so_luong_co_ban=0";
         String order=switch(sort) { case "name" -> "s.ten,s.id"; case "priceAsc" -> "gia_tu nulls last,s.id"; case "priceDesc" -> "gia_tu desc nulls last,s.id"; case "newest" -> "s.ngay_tao desc,s.id desc"; default -> throw ApiException.bad("sort: newest, name, priceAsc, priceDesc"); };
-        return db.page("select s.*,k.so_luong_co_ban,"+EXPIRY+",(select min(gia_ban) from quy_cach_san_pham where san_pham_id=s.id and dang_ban) as gia_tu"+where+" order by "+order,"select count(*)"+where,args,page,size);
+        return db.page("select s.*,k.so_luong_co_ban,"+EXPIRY+",(select min(gia_ban_khuyen_mai(id)) from quy_cach_san_pham where san_pham_id=s.id and dang_ban) as gia_tu"+where+" order by "+order,"select count(*)"+where,args,page,size);
     }
     @GetMapping("/products/{id}") public Object product(@PathVariable long id) {
         var p=db.one("select s.*,k.so_luong_co_ban,"+EXPIRY+" from san_pham s join so_luong_san_pham k on k.san_pham_id=s.id where s.id=? and "+VISIBLE,id);
-        p.put("packages",db.rows("select id,san_pham_id,ten_quy_cach,don_vi_tinh,he_so_quy_doi,gia_ban,?::bigint/he_so_quy_doi as so_luong_co_the_mua from quy_cach_san_pham where san_pham_id=? and dang_ban order by he_so_quy_doi,id",p.get("so_luong_co_ban"),id));
+        p.put("packages",db.rows("select id,san_pham_id,ten_quy_cach,don_vi_tinh,he_so_quy_doi,gia_ban as gia_goc,gia_ban_khuyen_mai(id) as gia_ban,?::bigint/he_so_quy_doi as so_luong_co_the_mua from quy_cach_san_pham where san_pham_id=? and dang_ban order by he_so_quy_doi,id",p.get("so_luong_co_ban"),id));
         p.put("images",db.jdbc().queryForList("select id,duong_dan,anh_chinh,thu_tu from hinh_anh_san_pham where san_pham_id=? order by anh_chinh desc,thu_tu,id",id)); return p;
     }
     @GetMapping("/categories") public Object categories() { return db.jdbc().queryForList("select id,ten,mo_ta,hinh_anh from loai_san_pham where hien_thi and deleted_at is null order by ten"); }
     @GetMapping("/brands") public Object brands() { return db.jdbc().queryForList("select id,ten,mo_ta,logo from thuong_hieu where hien_thi order by ten"); }
-    @GetMapping("/promotions") public Object promotions() {
-        var promotions=db.jdbc().queryForList("select id,ma_code,ten,loai_giam,gia_tri_giam,giam_toi_da,don_toi_thieu,bat_dau,ket_thuc,pham_vi_ap_dung from khuyen_mai where trang_thai='ACTIVE' and now() between bat_dau and ket_thuc order by ket_thuc");
-        var scopes=db.jdbc().queryForList("select s.khuyen_mai_id,s.san_pham_id,s.loai_san_pham_id,s.thuong_hieu_id from pham_vi_khuyen_mai s join khuyen_mai p on p.id=s.khuyen_mai_id where p.trang_thai='ACTIVE' and now() between p.bat_dau and p.ket_thuc");
+    @GetMapping("/promotions") public Object promotions(@org.springframework.security.core.annotation.AuthenticationPrincipal Long account) {
+        var promotions=db.jdbc().queryForList("select p.id,p.ma_code,p.ten,p.loai_giam,p.gia_tri_giam,p.giam_toi_da,p.don_toi_thieu,p.bat_dau,p.ket_thuc,p.pham_vi_ap_dung,p.loai_chuong_trinh from khuyen_mai p where p.deleted_at is null and p.trang_thai='ACTIVE' and now() between p.bat_dau and p.ket_thuc and p.loai_chuong_trinh<>'PRODUCT_PRICE' and (p.loai_chuong_trinh<>'VOUCHER' or not exists(select 1 from don_hang d join khach_hang k on k.id=d.khach_hang_id where d.khuyen_mai_id=p.id and k.tai_khoan_id=?)) order by p.ket_thuc",account==null?-1L:account);
+        var scopes=db.jdbc().queryForList("select s.khuyen_mai_id,s.san_pham_id,s.loai_san_pham_id,s.thuong_hieu_id from pham_vi_khuyen_mai s join khuyen_mai p on p.id=s.khuyen_mai_id where p.deleted_at is null and p.trang_thai='ACTIVE' and now() between p.bat_dau and p.ket_thuc");
         for(var promotion:promotions) promotion.put("scopes",scopes.stream().filter(scope->Db.n(scope,"khuyen_mai_id")==Db.n(promotion,"id")).toList());
         return promotions;
     }

@@ -189,7 +189,20 @@ test('report order totals and best sellers follow the period while overview reta
       giam_gia: 0,
       phi_van_chuyen: 0,
       tong_tien: 3000,
-      items: [{ san_pham_id: 1, so_luong: 3, he_so_quy_doi: 1, don_gia: 1000, thanh_tien: 3000 }],
+      items: [
+        { san_pham_id: 1, so_luong: 3, he_so_quy_doi: 1, don_gia: 1000, thanh_tien: 3000 },
+        { san_pham_id: 2, so_luong: 2, he_so_quy_doi: 12, don_gia: 12000, thanh_tien: 24000 },
+        { san_pham_id: 3, so_luong: 5, he_so_quy_doi: 1, don_gia: 1000, thanh_tien: 5000 },
+        {
+          san_pham_id: 4,
+          ten_san_pham: 'Sản phẩm cũ',
+          so_luong: 30,
+          he_so_quy_doi: 1,
+          don_gia: 1000,
+          thanh_tien: 30000,
+        },
+        { san_pham_id: 5, so_luong: 24, he_so_quy_doi: 1, don_gia: 1000, thanh_tien: 24000 },
+      ],
     },
     {
       id: 2,
@@ -227,17 +240,15 @@ test('report order totals and best sellers follow the period while overview reta
       data = orders.find((o) => o.id === Number(path.split('/').pop()));
     else if (path === '/management/products')
       data = {
-        items: [
-          {
-            id: 1,
-            ten: 'Cam',
-            loai_san_pham_id: 1,
-            thuong_hieu_id: 1,
-            trang_thai: 'DANG_BAN',
-            hien_thi: true,
-          },
-        ],
-        total: 1,
+        items: [1, 2, 3, 5].map((id) => ({
+          id,
+          ten: 'Sản phẩm ' + id,
+          loai_san_pham_id: 1,
+          thuong_hieu_id: 1,
+          trang_thai: 'DANG_BAN',
+          hien_thi: true,
+        })),
+        total: 4,
       };
     return route.fulfill({ json: data });
   });
@@ -250,7 +261,18 @@ test('report order totals and best sellers follow the period while overview reta
   await page.getByLabel('Ngày', { exact: true }).fill('2026-11-10');
   await expect(metric('Đơn hàng trong kỳ')).toHaveText('2');
   await expect(metric('Đơn hoàn thành trong kỳ')).toHaveText('1');
-  await expect(page.locator('.top-products .top-product strong')).toContainText('3');
+  await expect(page.locator('.top-products .top-product strong')).toHaveText([
+    '30đã bán',
+    '24đã bán',
+    '24đã bán',
+    '5đã bán',
+  ]);
+  await expect(page.locator('.top-products .top-product')).toHaveText([
+    /01.*Sản phẩm cũ.*30/s,
+    /02.*Sản phẩm 2.*24/s,
+    /03.*Sản phẩm 5.*24/s,
+    /04.*Sản phẩm 3.*5/s,
+  ]);
   await page.getByLabel('Ngày', { exact: true }).fill('2026-12-10');
   await expect(metric('Đơn hàng trong kỳ')).toHaveText('1');
   await expect(page.locator('.top-products .top-product strong')).toContainText('7');

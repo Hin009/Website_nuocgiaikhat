@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PromotionManagementPage from './PromotionManagementPage';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Search, Pencil, Building2, BadgePercent } from 'lucide-react';
 import { useForm, Controller } from 'react-hook-form';
@@ -666,5 +667,5 @@ export function SuppliersPage() {
   return <BusinessPage supplier />;
 }
 export function PromotionsPage() {
-  return <BusinessPage supplier={false} />;
+  return <PromotionManagementPage />;
 }

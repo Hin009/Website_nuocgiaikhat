@@ -35,6 +35,10 @@ const ReceiptsPage = lazy(() =>
 const UsersPage = lazy(() =>
   import('@/pages/admin/ManagementPages').then((m) => ({ default: m.UsersPage })),
 );
+const InvoicesPage = lazy(() => import('@/pages/admin/InvoicesPage'));
+const InvoiceDetailPage = lazy(() =>
+  import('@/pages/admin/InvoicesPage').then((m) => ({ default: m.InvoiceDetailPage })),
+);
 const OrdersPage = lazy(() =>
   import('@/components/common/Orders').then((m) => ({ default: m.OrdersPage })),
 );
@@ -124,6 +128,8 @@ export default function App() {
                 <Route element={<RoleGuard roles={isMock ? ['STAFF'] : ['ADMIN']} />}>
                   <Route path="categories" element={<CategoriesPage />} />
                 </Route>
+                <Route path="invoices" element={<InvoicesPage />} />
+                <Route path="invoices/:orderId" element={<InvoiceDetailPage />} />
                 <Route path="orders" element={<OrdersPage admin />} />
                 <Route path="orders/:id" element={<OrderDetailPage admin />} />
                 <Route path="customers" element={<UsersPage customers />} />

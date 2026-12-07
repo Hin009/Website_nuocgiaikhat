@@ -1,4 +1,4 @@
-import { allPages, get, post, put, patch } from './http';
+import { allPages, get, post, put, patch, del } from './http';
 
 export const supplierService = {
   checkTax: (values) => post('/management/supplier-tax-check', values),
@@ -13,6 +13,17 @@ export const supplierService = {
   status: (id, status) => patch(`/management/supplier-editor/${id}/status`, { status }),
 };
 export const promotionService = {
+  remove: (id) => del(`/management/promotion-editor/${id}`),
+  async products() {
+    const [products, packages] = await Promise.all([
+      allPages('/management/products'),
+      allPages('/management/packages'),
+    ]);
+    return products.map((p) => ({
+      ...p,
+      packages: packages.filter((q) => q.san_pham_id === p.id),
+    }));
+  },
   list: () => allPages('/management/promotion-editor'),
   save: (id, values) => {
     const body = {

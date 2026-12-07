@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('orders show confirmation identity, search staff, filter calendar periods, and record confirmation', async ({
+test('orders prioritize monetary overview, keep staff in details, filter periods, and record confirmation', async ({
   page,
 }) => {
   const errors = [];
@@ -73,7 +73,7 @@ test('orders show confirmation identity, search staff, filter calendar periods, 
       id: 44,
       ma_don: 'DH-44',
       ngay_dat: '2025-12-20T10:00:00+07:00',
-      trang_thai: 'DA_GIAO',
+      trang_thai: 'DA_HUY',
       ten_nhan_vien_xac_nhan: 'Quản lý Bình',
       ma_nhan_vien_xac_nhan: 'QL001',
     },
@@ -113,7 +113,12 @@ test('orders show confirmation identity, search staff, filter calendar periods, 
   const search = page.getByRole('textbox', { name: 'Tìm đơn hàng' });
   const orderButtons = () => list.locator('button.order-id').allTextContents();
   await expect.poll(orderButtons).toEqual(['#41', '#42', '#43', '#44']);
-  await expect(list.getByRole('columnheader', { name: 'Người xác nhận' })).toBeVisible();
+  await expect(list.getByRole('columnheader', { name: 'Người xác nhận' })).toHaveCount(0);
+  await expect(list).not.toContainText('Nguyễn An');
+  await expect(list).not.toContainText('NV007');
+  const overview = list.locator('.order-overview dd');
+  await expect(overview.nth(0)).toContainText('30.000');
+  await expect(overview.nth(1)).toContainText('10.000');
   await search.fill('nguyen an');
   await expect.poll(orderButtons).toEqual(['#41', '#42']);
   await search.fill('NV007');
@@ -122,11 +127,31 @@ test('orders show confirmation identity, search staff, filter calendar periods, 
   await filter.selectOption('month');
   await page.getByLabel('Tháng', { exact: true }).fill('11/2026');
   await expect.poll(orderButtons).toEqual(['#41']);
+  await expect(overview.nth(0)).toContainText('10.000');
+  await expect(overview.nth(1)).toHaveText(/^0\D*$/);
   await list.getByRole('button', { name: 'Chi tiết đơn 41', exact: true }).click();
   const details = page.getByRole('region', { name: 'Chi tiết đơn 41', exact: true });
   await expect(details.locator('.order-confirmation-card')).toContainText('Nguyễn An');
   await expect(details.locator('.order-confirmation-card')).toContainText('NV007');
   await expect(details.locator('.order-confirmation-card')).toContainText('Xác nhận lúc:');
+  const drawer = page.locator('.order-drawer');
+  await expect(drawer).toBeVisible();
+  await expect(page.locator('.order-expanded-row')).toHaveCount(0);
+  await expect(page.locator('.order-management tr[data-selected="true"]')).toContainText('#41');
+  await filter.selectOption('all');
+  await expect(drawer).toBeVisible();
+  await list.locator('button.order-id').filter({ hasText: '#42' }).click();
+  await expect(drawer.locator('.page-heading')).toContainText('#42');
+  await expect(details).toHaveCount(0);
+  await expect(page.locator('.order-management tr[data-selected="true"]')).toContainText('#42');
+  const listBox = await list.boundingBox();
+  const drawerBox = await drawer.boundingBox();
+  expect(listBox.x + listBox.width).toBeLessThanOrEqual(drawerBox.x);
+  expect(Math.abs(drawerBox.x + drawerBox.width - page.viewportSize().width)).toBeLessThan(1);
+  await drawer.locator('.dialog-heading h2').click();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(list.locator('button.order-id').filter({ hasText: '#42' })).toBeFocused();
   await filter.selectOption('day');
   await page.getByLabel('Ngày', { exact: true }).fill('2026-11-01');
   await expect.poll(orderButtons).toEqual(['#41']);
@@ -160,8 +185,13 @@ test('orders show confirmation identity, search staff, filter calendar periods, 
       .locator('.order-confirmation-card'),
   ).toContainText('Quản lý Bình');
   await page.goto('/admin/orders/43');
+  await expect(page).toHaveURL(/\/admin\/orders\?order=43$/);
   await expect(page.locator('.order-confirmation-card')).toContainText('QL001');
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(drawer).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await drawer.boundingBox()).width).toBeLessThanOrEqual(390);
+
   await page.goto('/admin/orders');
   await expect(page.getByLabel('Lọc theo', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);

@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 
-test('admin expands orders inline and retains order processing controls', async ({ page }) => {
+test('admin opens orders in a side panel and retains order processing controls', async ({
+  page,
+}) => {
   const user = {
     account: { id: 1, email: 'admin@test.invalid', trang_thai: 'ACTIVE' },
     roles: ['QUAN_TRI_VIEN'],
@@ -32,7 +34,7 @@ test('admin expands orders inline and retains order processing controls', async 
       },
     ],
     history: [],
-    payments: [{ phuong_thuc: 'COD' }],
+    payments: [{ id, phuong_thuc: 'COD' }],
   }));
   const errors = [],
     unexpected = [],
@@ -44,7 +46,11 @@ test('admin expands orders inline and retains order processing controls', async 
     let data;
     if (path === '/auth/login') data = { accessToken: 'test-token', user };
     else if (path === '/auth/me') data = user;
-    else if (path === '/staff/profile') data = { id: 1, ho_ten: 'Admin' };
+    else if (path === '/payments/notifications') data = [];
+    else if (path === '/payments/events') {
+      await route.fulfill({ contentType: 'text/event-stream', body: ': keepalive\n\n' });
+      return;
+    } else if (path === '/staff/profile') data = { id: 1, ho_ten: 'Admin' };
     else if (path === '/staff/orders') data = { items: orders, total: orders.length };
     else if (path === '/staff/payment-notifications') data = [];
     else if (/^\/staff\/orders\/\d+$/.test(path))
@@ -73,11 +79,9 @@ test('admin expands orders inline and retains order processing controls', async 
   const details = page.getByRole('region', { name: 'Chi tiết đơn 1', exact: true });
   await expect(details.getByRole('heading', { name: 'Đơn hàng #1', exact: true })).toBeVisible();
   await expect(details).toContainText('Nước thử nghiệm');
-  await expect(details.locator('xpath=..')).toHaveAttribute(
-    'colspan',
-    String(await page.locator('.data-panel thead th').count()),
-  );
-  await expect(page).toHaveURL(/\/admin\/orders$/);
+  await expect(page.locator('.order-drawer')).toBeVisible();
+  await expect(page.locator('.order-expanded-row')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/orders\?order=1$/);
   await details.getByRole('button', { name: 'Xác nhận đơn', exact: true }).click();
   await page
     .getByRole('alertdialog')
@@ -91,7 +95,10 @@ test('admin expands orders inline and retains order processing controls', async 
   await expect(details).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Chi tiết đơn 2', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Chi tiết đơn 2', exact: true }).click();
-  await expect(page.locator('.order-inline-details')).toHaveCount(0);
+  await expect(page.locator('.order-drawer')).toBeVisible();
+  await page.locator('.order-drawer .dialog-heading .icon-button').click();
+  await expect(page.locator('.order-drawer')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/orders$/);
   expect(unexpected).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -130,7 +137,11 @@ test('management editors omit password for all existing accounts', async ({ page
     let data;
     if (path === '/auth/login') data = { accessToken: 'test-token', user };
     else if (path === '/auth/me') data = user;
-    else if (path === '/staff/profile') data = { id: 1, ho_ten: 'Admin' };
+    else if (path === '/payments/notifications') data = [];
+    else if (path === '/payments/events') {
+      await route.fulfill({ contentType: 'text/event-stream', body: ': keepalive\n\n' });
+      return;
+    } else if (path === '/staff/profile') data = { id: 1, ho_ten: 'Admin' };
     else if (path === '/management/accounts') data = { items: accounts, total: 2 };
     else if (path === '/staff/orders') data = { items: [], total: 0 };
     else if (path === '/management/account-editor/2' && request.method() === 'PUT') {

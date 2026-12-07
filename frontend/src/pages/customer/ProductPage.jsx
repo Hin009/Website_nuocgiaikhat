@@ -44,10 +44,13 @@ function ProductDetail({ product }) {
           <div className="detail-price">
             <strong>{money(chosen.price)}</strong>
             <small>/ {chosen.label.toLowerCase()}</small>
-            {p.originalPrice > p.price && (
+            {(chosen.originalPrice ?? p.originalPrice * chosen.size) > chosen.price && (
               <>
-                <del>{money(p.originalPrice * chosen.size)}</del>
-                <span>Tiết kiệm {money(p.originalPrice * chosen.size - chosen.price)}</span>
+                <del>{money(chosen.originalPrice ?? p.originalPrice * chosen.size)}</del>
+                <span>
+                  Tiết kiệm{' '}
+                  {money((chosen.originalPrice ?? p.originalPrice * chosen.size) - chosen.price)}
+                </span>
               </>
             )}
           </div>
