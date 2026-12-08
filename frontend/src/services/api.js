@@ -279,19 +279,17 @@ export const purchasingService = {
     return post('/purchases', {
       supplierId: numeric(v.supplierId),
       expectedDate: v.expectedDate || null,
-      items: [
-        {
-          ...(v.packaging
-            ? {
-                productId: numeric(v.productId),
-                packaging: v.packaging,
-                unitsPerPackage: numeric(v.unitsPerPackage),
-              }
-            : { packageId: numeric(v.packageId) }),
-          quantity: numeric(v.quantity),
-          unitCost: numeric(v.cost),
-        },
-      ],
+      items: v.items.map((line) => ({
+        ...(line.packaging
+          ? {
+              productId: numeric(line.productId),
+              packaging: line.packaging,
+              unitsPerPackage: numeric(line.unitsPerPackage),
+            }
+          : { packageId: numeric(line.packageId) }),
+        quantity: numeric(line.quantity),
+        unitCost: numeric(line.unitCost),
+      })),
     });
   },
   decide: (id, status, reason) => patch(`/purchases/${id}/status`, { status, reason }),

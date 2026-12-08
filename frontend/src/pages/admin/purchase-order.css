@@ -1,0 +1,189 @@
+.purchase-order-dialog.dialog-content {
+  width: min(1120px, calc(100vw - 40px));
+  max-height: 90dvh;
+  padding: 24px;
+}
+.purchase-order-form {
+  display: grid;
+  gap: 18px;
+  font-size: 12px;
+}
+.purchase-order-form fieldset {
+  min-width: 0;
+  border: 1px solid #dfe6d8;
+  border-radius: 12px;
+  padding: 16px;
+}
+.purchase-order-form legend {
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #284b37;
+}
+.purchase-order-header-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.purchase-order-form .field {
+  min-width: 0;
+  font-size: 12px;
+}
+.purchase-order-form .field input,
+.purchase-order-form .field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.purchase-order-form .muted-note {
+  margin: 10px 0 0;
+  line-height: 1.7;
+  font-size: 11px;
+}
+.purchase-lines-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.purchase-lines-heading p {
+  margin: 0;
+  font-size: 12px;
+}
+.purchase-lines-heading .btn,
+.purchase-order-actions .btn {
+  font-size: 12px;
+  min-height: 38px;
+  padding: 9px 14px;
+}
+.purchase-lines-scroll {
+  border: 1px solid #e5eadf;
+  border-radius: 8px;
+}
+.purchase-lines-table {
+  width: 100%;
+  min-width: 950px;
+  table-layout: fixed;
+}
+.purchase-col-index {
+  width: 40px;
+}
+.purchase-col-product {
+  width: 200px;
+}
+.purchase-col-cost {
+  width: 130px;
+}
+.purchase-col-total {
+  width: 120px;
+}
+.purchase-col-remove {
+  width: 42px;
+}
+.purchase-lines-table th {
+  font-size: 11px;
+  white-space: normal;
+  padding: 10px 8px;
+}
+.purchase-lines-table td {
+  padding: 12px 6px;
+  vertical-align: top;
+}
+.purchase-lines-table .purchase-cell-field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.purchase-lines-table .purchase-cell-field {
+  display: block;
+}
+.purchase-lines-table .purchase-line-conversion {
+  display: block;
+  margin-top: 6px;
+  color: #5c765b;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: normal;
+}
+.purchase-lines-table .purchase-line-amount {
+  text-align: right;
+  padding-top: 20px;
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.purchase-unit-factor {
+  display: block;
+  padding: 9px;
+  text-align: center;
+}
+.purchase-remove-line {
+  color: #a45746;
+  margin-top: 2px;
+}
+.purchase-order-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr;
+  gap: 12px;
+  margin: 0;
+}
+.purchase-order-totals > div {
+  padding: 13px 16px;
+  border: 1px solid #dfe6d8;
+  border-radius: 10px;
+  background: #f8faf5;
+  min-width: 0;
+}
+.purchase-order-totals dt {
+  color: #71816b;
+  font-size: 11px;
+}
+.purchase-order-totals dd {
+  margin: 5px 0 0;
+  font-size: 19px;
+  color: #284b37;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.purchase-order-totals > div:last-child {
+  background: #edf4e8;
+}
+.purchase-order-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.purchase-order-actions .muted-note {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .purchase-order-dialog.dialog-content {
+    width: calc(100vw - 24px);
+    padding: 16px;
+  }
+  .purchase-order-header-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .purchase-order-totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .purchase-lines-heading,
+  .purchase-order-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .purchase-order-form fieldset {
+    padding: 12px;
+  }
+}

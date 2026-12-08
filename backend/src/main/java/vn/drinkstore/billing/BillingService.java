@@ -4,29 +4,41 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.drinkstore.common.*;
+import vn.drinkstore.billing.repository.BillingRepository;
 import vn.drinkstore.security.Access;
+import vn.drinkstore.sales.repository.OrderRepository;
+import vn.drinkstore.common.repository.AuditRepository;
 
 @Service
 public class BillingService {
-    private final Db db; private final Access access;
-    public BillingService(Db db,Access access) { this.db=db; this.access=access; }
+    private final BillingRepository repository;
+    private final OrderRepository orders;
+    private final AuditRepository audit;
+    private final Access access;
+    public BillingService(BillingRepository repository,OrderRepository orders,AuditRepository audit,Access access) { this.repository=repository; this.orders=orders; this.audit=audit; this.access=access; }
+    public Map<String,Object> listInvoices(int page,int size) {
+        return repository.listInvoices(page,size);
+    }
+    public Map<String,Object> listPayments(int page,int size) {
+        return repository.listPayments(page,size);
+    }
     public Object invoice(long order,Long customer) {
-        var o=customer==null?db.one("select * from don_hang where id=?",order):db.one("select * from don_hang where id=? and khach_hang_id=?",order,customer);
+        var o=customer==null?orders.find(order):orders.findForCustomer(order,customer);
         if(customer==null && !Set.of("DA_GIAO","HOAN_TAT").contains(o.get("trang_thai"))) throw ApiException.missing();
-        var invoice=db.one("select h.*,d.ma_don,d.ten_nguoi_nhan,d.sdt_nguoi_nhan,d.dia_chi_nhan,d.trang_thai as trang_thai_don,n.ho_ten as ten_nguoi_lap from hoa_don h join don_hang d on d.id=h.don_hang_id left join nhan_vien n on n.id=h.nguoi_lap_id where h.don_hang_id=?",order);
+        var invoice=repository.invoice(order);
         if(customer==null && !"PAID".equals(invoice.get("trang_thai"))) throw ApiException.missing();
         invoice.put("discount",invoice.get("giam_gia")); invoice.put("shippingFee",invoice.get("phi_van_chuyen"));
-        var payments=db.rows("select id,phuong_thuc,trang_thai,so_tien from thanh_toan where don_hang_id=? order by id",order);
+        var payments=repository.payments(order);
         if(customer==null && payments.stream().noneMatch(p -> "SUCCESS".equals(p.get("trang_thai")))) throw ApiException.missing();
         invoice.put("payments",payments);
-        invoice.put("items",db.jdbc().queryForList("select * from chi_tiet_hoa_don where hoa_don_id=? order by id",invoice.get("id")));
-        invoice.put("history",db.jdbc().queryForList("select * from lich_su_hoa_don where hoa_don_id=? order by id",invoice.get("id"))); return invoice;
+        invoice.put("items",repository.items(RowValues.n(invoice,"id")));
+        invoice.put("history",repository.history(RowValues.n(invoice,"id"))); return invoice;
     }
     @Transactional public Object received(long payment,String reference) {
         // Lock order before payment; cancellation and collection cannot race.
-        var initial=db.one("select don_hang_id from thanh_toan where id=?",payment);
-        var order=db.one("select * from don_hang where id=? for update",initial.get("don_hang_id"));
-        var p=db.one("select * from thanh_toan where id=? for update",payment);
+        var initial=repository.paymentOrder(payment);
+        var order=orders.lock(RowValues.n(initial,"don_hang_id"));
+        var p=repository.lockPayment(payment);
         if("SUCCESS".equals(p.get("trang_thai"))) return p;
         if(!"PENDING".equals(p.get("trang_thai"))) throw ApiException.bad("Giao dịch không còn chờ thanh toán");
         if(Set.of("DA_HUY","TU_CHOI").contains(order.get("trang_thai"))) throw ApiException.bad("Đơn hàng đã hủy");
@@ -37,17 +49,17 @@ public class BillingService {
             if(!access.admin()) throw new org.springframework.security.access.AccessDeniedException("Chỉ admin được xác nhận chuyển khoản");
             if(p.get("customer_confirmed_at")==null) throw ApiException.bad("Khách hàng chưa xác nhận thanh toán");
         }
-        db.jdbc().update("update thanh_toan set trang_thai='SUCCESS',ma_giao_dich=? where id=?",reference,payment);
-        db.audit(access.account(),"PAYMENT_RECEIVED","thanh_toan",payment); return db.one("select * from thanh_toan where id=?",payment);
+        repository.receive(payment,reference);
+        audit.record(access.account(),"PAYMENT_RECEIVED","thanh_toan",payment); return repository.payment(payment);
     }
     @Transactional public Object refund(long payment,String reason) {
-        var initial=db.one("select don_hang_id from thanh_toan where id=?",payment);
-        var order=db.one("select * from don_hang where id=? for update",initial.get("don_hang_id"));
-        var p=db.one("select * from thanh_toan where id=? for update",payment);
+        var initial=repository.paymentOrder(payment);
+        var order=orders.lock(RowValues.n(initial,"don_hang_id"));
+        var p=repository.lockPayment(payment);
         if(!Set.of("DA_HUY","TU_CHOI").contains(order.get("trang_thai")) || !"SUCCESS".equals(p.get("trang_thai"))) throw ApiException.bad("Chỉ hoàn tiền đơn đã hủy và đã thanh toán");
         if(!Set.of("COD","BANK_TRANSFER").contains(p.get("phuong_thuc"))) throw ApiException.bad("Cần tích hợp hoàn tiền của cổng thanh toán");
-        long id=db.id("insert into hoan_tien(thanh_toan_id,so_tien,ly_do,nguoi_xu_ly_id,trang_thai,ngay_hoan) values (?,?,?,?,'COMPLETED',now()) returning id",payment,p.get("so_tien"),reason,access.employee());
-        db.jdbc().update("update thanh_toan set trang_thai='REFUNDED' where id=?",payment);
-        db.audit(access.account(),"MANUAL_REFUND_RECORDED","hoan_tien",id); return db.one("select * from hoan_tien where id=?",id);
+        long id=repository.createRefund(payment,p.get("so_tien"),reason,access.employee());
+        repository.markRefunded(payment);
+        audit.record(access.account(),"MANUAL_REFUND_RECORDED","hoan_tien",id); return repository.refund(id);
     }
 }

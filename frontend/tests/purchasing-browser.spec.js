@@ -5,6 +5,7 @@ test('import packs/cases and settle rejected goods during receiving', async ({ p
   const errors = [],
     unexpected = [],
     writes = [];
+  let failNextPurchase = false;
   page.on('pageerror', (e) => errors.push(e.message));
   const user = {
     account: { id: 1, email: 'admin@test.invalid', trang_thai: 'ACTIVE' },
@@ -53,24 +54,47 @@ test('import packs/cases and settle rejected goods during receiving', async ({ p
     if (method !== 'GET') writes.push({ path, body: req.postDataJSON() });
     if (path === '/auth/login') data = { accessToken: 'test-token', user };
     else if (path === '/auth/me') data = user;
-    else if (path === '/staff/profile') data = { id: 1, ho_ten: 'Admin', dien_thoai: '0900000000' };
+    else if (path === '/payments/notifications') data = [];
+    else if (path === '/payments/events') {
+      await route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
+      return;
+    } else if (path === '/staff/profile')
+      data = { id: 1, ho_ten: 'Admin', dien_thoai: '0900000000' };
     else if (/^\/management\/supplier-editor\/\d+\/products$/.test(path))
       data = path.includes('/1/') ? [1] : path.includes('/2/') ? [2] : [];
     else if (path === '/purchases' && method === 'POST') {
+      if (failNextPurchase) {
+        failNextPurchase = false;
+        await route.fulfill({ status: 503, json: { message: 'Không lưu được đơn thử nghiệm' } });
+        return;
+      }
       const body = req.postDataJSON(),
-        line = body.items[0],
         id = orders.length + 1;
-      packages.push({
-        id,
-        san_pham_id: line.productId,
-        ten_quy_cach:
-          (line.packaging === 'THUNG' ? 'Thùng ' : 'Lốc ') +
-          line.unitsPerPackage +
-          ' đơn vị (nhập)',
-        don_vi_tinh: line.packaging,
-        he_so_quy_doi: line.unitsPerPackage,
-        gia_ban: 8000 * line.unitsPerPackage,
-        dang_ban: false,
+      const items = body.items.map((line, index) => {
+        let packageId = line.packageId;
+        if (line.packaging) {
+          packageId = packages.length + 1;
+          packages.push({
+            id: packageId,
+            san_pham_id: line.productId,
+            ten_quy_cach:
+              (line.packaging === 'THUNG' ? 'Thùng ' : 'Lốc ') +
+              line.unitsPerPackage +
+              ' đơn vị (nhập)',
+            don_vi_tinh: line.packaging,
+            he_so_quy_doi: line.unitsPerPackage,
+            gia_ban: 8000 * line.unitsPerPackage,
+            dang_ban: false,
+          });
+        }
+        return {
+          id: id * 100 + index,
+          quy_cach_id: packageId,
+          he_so_quy_doi: line.unitsPerPackage || 1,
+          so_luong_dat: line.quantity,
+          gia_nhap_du_kien: line.unitCost,
+          so_luong_con_lai: line.quantity,
+        };
       });
       data = {
         id,
@@ -79,16 +103,7 @@ test('import packs/cases and settle rejected goods during receiving', async ({ p
         trang_thai: 'DA_DUYET',
         ngay_dat: new Date().toISOString(),
         ngay_giao_du_kien: body.expectedDate,
-        items: [
-          {
-            id,
-            quy_cach_id: id,
-            he_so_quy_doi: line.unitsPerPackage,
-            so_luong_dat: line.quantity,
-            gia_nhap_du_kien: line.unitCost,
-            so_luong_con_lai: line.quantity,
-          },
-        ],
+        items,
       };
       orders.push(data);
     } else if (path === '/purchases') data = paged(orders);
@@ -269,6 +284,81 @@ test('import packs/cases and settle rejected goods during receiving', async ({ p
     dialog.getByRole('button', { name: 'Tạo đơn nhập hàng', exact: true }),
   ).toBeDisabled();
   await dialog.getByRole('button', { name: 'Đóng hộp thoại', exact: true }).click();
+  // One master header, multiple editable details, one request.
+  await page.getByRole('button', { name: 'Tạo đơn nhập hàng', exact: true }).click();
+  await supplierSelect.selectOption('1');
+  await dialog.getByLabel('Ngày giao dự kiến').fill(delivery);
+  const rows = dialog.locator('.purchase-lines-table tbody tr');
+  const fillLine = async (row, choice, quantity, cost) => {
+    await row.getByLabel('Sản phẩm', { exact: true }).selectOption('1');
+    await row.getByLabel('Quy cách', { exact: true }).selectOption(choice);
+    await row.getByLabel(/Số lượng .* đặt nhập/).fill(quantity);
+    await row.getByLabel('Giá nhập mỗi quy cách (đ)').fill(cost);
+  };
+  await fillLine(rows.nth(0), 'THUNG', '2', '240000');
+  await dialog.getByRole('button', { name: 'Thêm sản phẩm' }).click();
+  await fillLine(rows.nth(1), 'LE', '3', '5000');
+  const totals = dialog.locator('.purchase-order-totals');
+  await expect(totals.locator('dd')).toHaveText(['2', '51', /495.000/]);
+  await rows.nth(1).getByLabel('Số lượng lẻ đặt nhập').fill('4');
+  await expect(totals.locator('dd')).toHaveText(['2', '52', /500.000/]);
+  await rows.nth(1).getByRole('button', { name: 'Xóa dòng 2' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(totals.locator('dd')).toHaveText(['1', '48', /480.000/]);
+  await dialog.getByRole('button', { name: 'Thêm sản phẩm' }).click();
+  await fillLine(rows.nth(1), 'THUNG', '3', '5000');
+  const before = writes.filter((w) => w.path === '/purchases').length;
+  await dialog.getByRole('button', { name: 'Tạo đơn nhập hàng', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('trùng dòng 1');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(writes.filter((w) => w.path === '/purchases')).toHaveLength(before);
+  await rows.nth(1).getByLabel('Quy cách', { exact: true }).selectOption('LE');
+  await rows.nth(1).getByLabel('Giá nhập mỗi quy cách (đ)').fill('5000');
+  await expect(totals.locator('dd')).toHaveText(['2', '51', /495.000/]);
+  await dialog.evaluate((el) => (el.scrollTop = 0));
+  await dialog.screenshot({ path: 'test-results/purchase-main-subform.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = await dialog.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(
+    await dialog
+      .locator('.purchase-lines-scroll')
+      .evaluate((el) => el.scrollWidth > el.clientWidth),
+  ).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  failNextPurchase = true;
+  await dialog.getByRole('button', { name: 'Tạo đơn nhập hàng', exact: true }).click();
+  await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).getByLabel('Giá nhập mỗi quy cách (đ)')).toHaveValue('240.000');
+  await expect(totals.locator('dd')).toHaveText(['2', '51', /495.000/]);
+  await dialog.getByRole('button', { name: 'Tạo đơn nhập hàng', exact: true }).click();
+  await confirmSave('/purchases');
+  expect(writes.filter((w) => w.path === '/purchases')).toHaveLength(before + 2);
+  expect(writes.filter((w) => w.path === '/purchases').at(-1).body).toEqual({
+    supplierId: 1,
+    expectedDate: delivery,
+    items: [
+      { productId: 1, packaging: 'THUNG', unitsPerPackage: 24, quantity: 2, unitCost: 240000 },
+      { packageId: 1, quantity: 3, unitCost: 5000 },
+    ],
+  });
+  // Changing the master supplier clears every detail, including extra rows.
+  await page.getByRole('button', { name: 'Tạo đơn nhập hàng', exact: true }).click();
+  await supplierSelect.selectOption('1');
+  await fillLine(rows.nth(0), 'LE', '2', '5000');
+  await dialog.getByRole('button', { name: 'Thêm sản phẩm' }).click();
+  await supplierSelect.selectOption('2');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0).getByLabel('Sản phẩm', { exact: true })).toHaveValue('');
+  await expect(rows.nth(0).getByLabel('Sản phẩm', { exact: true }).locator('option')).toHaveText([
+    'Chọn sản phẩm',
+    'Coca kiểm thử',
+  ]);
+  await dialog.getByRole('button', { name: 'Đóng hộp thoại', exact: true }).click();
   for (const [packaging, factor, quantity, cost, label, total] of [
     ['THUNG', '48', '2', '240000', 'thùng', '96'],
     ['LOC', '6', '4', '30000', 'lốc', '24'],
@@ -377,18 +467,18 @@ test('import packs/cases and settle rejected goods during receiving', async ({ p
   await expect(historyRow).toContainText('Milo kiểm thử — Hộp lẻ × 9');
   await page.screenshot({ path: 'test-results/receiving-settled.png', fullPage: true });
   expect(writes.some((w) => w.path === '/management/supplier-products')).toBe(false);
-  await expect(page.getByLabel('Lọc đơn đặt hàng theo')).toHaveValue('ngay_giao_du_kien');
+  await expect(page.getByLabel('Lọc đơn nhập hàng theo')).toHaveValue('ngay_giao_du_kien');
   await page
     .getByLabel('Từ ngày', { exact: true })
     .fill(purchasingDate(new Date(Date.now() + 3 * 86400000)));
   await page.getByLabel('Đến ngày', { exact: true }).fill(delivery);
   await expect(page.getByRole('row', { name: /DN-2/ })).toHaveCount(1);
-  await page.getByLabel('Lọc đơn đặt hàng theo').selectOption('ngay_dat');
+  await page.getByLabel('Lọc đơn nhập hàng theo').selectOption('ngay_dat');
   await expect(page.getByRole('row', { name: /DN-2/ })).toHaveCount(0);
-  await page.getByLabel('Lọc đơn đặt hàng theo').selectOption('ngay_giao_du_kien');
+  await page.getByLabel('Lọc đơn nhập hàng theo').selectOption('ngay_giao_du_kien');
   await expect(page.getByRole('row', { name: /DN-2/ })).toHaveCount(1);
   await page.getByRole('button', { name: 'Xóa bộ lọc ngày', exact: true }).click();
-  await page.getByLabel('Lọc đơn đặt hàng theo').selectOption('ngay_dat');
+  await page.getByLabel('Lọc đơn nhập hàng theo').selectOption('ngay_dat');
   await page.getByLabel('Từ ngày', { exact: true }).fill('2026-01-02');
   await page.getByLabel('Đến ngày', { exact: true }).fill('2026-01-02');
   await expect(orderRow).toHaveCount(0);
@@ -398,13 +488,13 @@ test('import packs/cases and settle rejected goods during receiving', async ({ p
   await page.getByLabel('Từ ngày', { exact: true }).fill('2026-01-01');
   await page.getByLabel('Đến ngày', { exact: true }).fill('2026-01-01');
   await expect(orderRow).toHaveCount(0);
-  await expect(page.getByText('Không có đơn đặt hàng trong khoảng ngày đã chọn')).toBeVisible();
+  await expect(page.getByText('Không có đơn nhập hàng trong khoảng ngày đã chọn')).toBeVisible();
   await page.getByRole('button', { name: 'Xóa bộ lọc ngày', exact: true }).click();
   await expect(orderRow).toHaveCount(0);
   await expect(historyRow).toHaveCount(1);
   await page.goto('/admin/reports');
   const finance = page.locator('.product-profit-section');
-  await expect(finance.locator('.profit-totals .metric-card')).toHaveCount(4);
+  await expect(finance.locator('.profit-totals .metric-card')).toHaveCount(5);
   await expect(finance).not.toContainText('Giá trị hàng đã nhập rồi trả NCC');
   await expect(finance).not.toContainText('Nhập ròng');
   await expect(finance).toContainText('110.000');

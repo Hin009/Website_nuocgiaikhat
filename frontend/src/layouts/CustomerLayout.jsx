@@ -18,6 +18,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCart } from '@/contexts/CartContext';
+import './storefront.css';
 export function Brand({ light = false, to = '/' }) {
   return (
     <Link
@@ -49,7 +50,7 @@ export default function CustomerLayout() {
     setOpen(false);
   };
   return (
-    <>
+    <div className="customer-storefront">
       <div className="announcement">
         <span>Một ngụm tươi mới, một ngày hứng khởi.</span>
       </div>
@@ -225,6 +226,6 @@ export default function CustomerLayout() {
           <span>Được chăm chút cho từng ngụm mát lành.</span>
         </div>
       </footer>
-    </>
+    </div>
   );
 }

@@ -1,20 +1,24 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 export function DrinkArt({ product, className = '', hero = false }) {
   const id = useId().replace(/:/g, '');
-  const p = product || {
+  const [failedImage, setFailedImage] = useState(null);
+  const p = {
     art: 'can',
     color: '#df772e',
     accent: '#fff3cd',
-    label: 'waterbus',
     volume: 'CAM • 330 ml',
+    ...product,
+    label: product?.label || product?.name || 'waterbus',
   };
-  if (p.imageUrl)
+  if (p.imageUrl && failedImage !== p.imageUrl)
     return (
       <img
-        className={'drink-art ' + className}
+        className={'drink-art product-photo ' + className}
         src={p.imageUrl}
         alt={p.name}
         loading={hero ? 'eager' : 'lazy'}
+        decoding="async"
+        onError={() => setFailedImage(p.imageUrl)}
         style={{ objectFit: 'contain' }}
       />
     );
@@ -22,7 +26,7 @@ export function DrinkArt({ product, className = '', hero = false }) {
   const carton = p.art === 'carton';
   return (
     <svg
-      className={'drink-art ' + className}
+      className={'drink-art product-illustration ' + className}
       viewBox="0 0 200 280"
       role="img"
       aria-label={'Minh họa bao bì ' + (p.name || 'WaterBus')}

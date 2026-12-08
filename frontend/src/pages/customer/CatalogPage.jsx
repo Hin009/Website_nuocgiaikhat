@@ -5,6 +5,8 @@ import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { useState } from 'react';
 import { useProducts, useCategories } from '@/hooks/useData';
 import { Breadcrumb, QueryState, EmptyState, Pagination } from '@/components/common/Shared';
+import BrandFilter from '@/components/customer/BrandFilter';
+import { DrinkArt } from '@/components/customer/DrinkArt';
 import { ProductCard } from '@/components/customer/ProductCard';
 import { Button } from '@/components/ui/button';
 import { normalize } from '@/utils/format';
@@ -72,8 +74,30 @@ export default function CatalogPage() {
             {title}
             <span>.</span>
           </h1>
-          <p>Mỗi lựa chọn là một cách làm mới ngày của bạn.</p>
+          <p>Những vị ngon quen thuộc. Một chút mới mẻ mỗi ngày.</p>
         </div>
+        <div className="catalog-showcase" aria-hidden="true">
+          {(products.data || []).slice(0, 3).map((product) => (
+            <div className="catalog-showcase-item" key={product.id}>
+              <DrinkArt product={product} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="catalog-categories" aria-label="Chọn nhanh danh mục">
+        <button type="button" aria-pressed={!category} onClick={() => set('category', '')}>
+          Tất cả đồ uống
+        </button>
+        {(categories.data || []).map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            aria-pressed={category === item.id}
+            onClick={() => set('category', item.id)}
+          >
+            {item.name}
+          </button>
+        ))}
       </div>
       <div className="catalog-layout">
         <aside className={'filters ' + (mobile ? 'filters-open' : '')}>
@@ -141,16 +165,7 @@ export default function CatalogPage() {
           </fieldset>
           <fieldset>
             <legend>Thương hiệu</legend>
-            <select
-              aria-label="Lọc thương hiệu"
-              value={brand}
-              onChange={(e) => set('brand', e.target.value)}
-            >
-              <option value="">Tất cả thương hiệu</option>
-              {brands.map((b) => (
-                <option key={b}>{b}</option>
-              ))}
-            </select>
+            <BrandFilter brands={brands} value={brand} onChange={(value) => set('brand', value)} />
           </fieldset>
           <fieldset>
             <legend>Lựa chọn khác</legend>
@@ -171,6 +186,9 @@ export default function CatalogPage() {
               Chỉ xem còn hàng
             </label>
           </fieldset>
+          <Button className="filter-apply mobile-only" onClick={() => setMobile(false)}>
+            Xem {filtered.length} sản phẩm
+          </Button>
         </aside>
         <section>
           <div className="catalog-toolbar">

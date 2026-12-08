@@ -220,7 +220,11 @@ export default function ApiCheckoutPage() {
               <ErrorState error={options.error} retry={options.refetch} />
             ) : (
               <>
-                <Field label="Chọn phương thức thanh toán" error={errors.paymentMethod}>
+                <Field
+                  className="checkout-payment-method"
+                  label="Chọn phương thức thanh toán"
+                  error={errors.paymentMethod}
+                >
                   <select {...register('paymentMethod')}>
                     {options.data.paymentMethods
                       .filter((method) => ['COD', 'BANK_TRANSFER'].includes(method.code))
@@ -235,7 +239,7 @@ export default function ApiCheckoutPage() {
                       ))}
                   </select>
                 </Field>
-                <p>
+                <p className="checkout-payment-note">
                   {
                     options.data.paymentMethods.find((method) => method.code === paymentMethod)
                       ?.description

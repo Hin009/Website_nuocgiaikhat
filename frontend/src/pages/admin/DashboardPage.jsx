@@ -184,6 +184,7 @@ export default function DashboardPage({ report = false }) {
           valid={reportBounds.valid}
           period={period}
           onPeriodChange={setPeriod}
+          ordersQuery={orders}
         />
       )}
       {report && (user.role !== 'ADMIN' || isMock) && (

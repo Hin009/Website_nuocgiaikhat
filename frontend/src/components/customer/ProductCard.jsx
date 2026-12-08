@@ -38,6 +38,10 @@ export function ProductCard({ product }) {
         <Link to={'/products/' + product.id} className="product-name">
           {product.name}
         </Link>
+        <span className={'product-availability' + (unavailable ? ' unavailable' : '')}>
+          <i aria-hidden="true" />
+          {unavailable ? 'Tạm hết hàng' : 'Có sẵn để đặt hàng'}
+        </span>
         <div className="product-bottom">
           <div>
             <strong>{money(product.price)}</strong>
@@ -50,6 +54,7 @@ export function ProductCard({ product }) {
             aria-label={'Thêm ' + product.name + ' vào giỏ'}
           >
             {inCart ? <Check size={19} /> : <Plus size={20} />}
+            <span className="add-button-label">Thêm</span>
           </button>
         </div>
       </div>

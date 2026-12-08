@@ -29,7 +29,7 @@ function ProductDetail({ product }) {
       <section className="product-detail">
         <div
           className={'detail-art' + (!available ? ' is-unavailable' : '')}
-          style={{ background: p.accent }}
+          style={{ '--product-tint': p.accent }}
         >
           <DrinkArt product={p} hero />
         </div>

@@ -2,6 +2,12 @@
 
 Java 21 + Spring Boot 3.4.4 + PostgreSQL 16. Database hiện tại là bản `beverage_store_13UC_HOAN_CHINH.sql` xuất từ Docker, gồm **57 bảng**, bao gồm các bảng nghiệp vụ, xác thực, migration và lịch sử thanh toán.
 
+## Kiến trúc mã nguồn
+
+Backend đang chuyển từng phân hệ sang mô hình **Controller → Service → Repository**. Đợt đầu đã tách SQL của giỏ hàng, đặt đơn, tính voucher khi đặt hàng và hóa đơn/thu tiền/hoàn tiền sang Repository. Những phân hệ còn lại tiếp tục dùng cấu trúc hiện có; chưa coi toàn bộ dự án đã hoàn tất chuyển đổi.
+
+Xem [trách nhiệm 3 lớp, sơ đồ, phạm vi và kiểm thử](docs/ARCHITECTURE.md).
+
 ## Chạy bằng Docker
 
 Nếu chưa có `.env`, tạo bằng `Copy-Item .env.example .env`. Đặt `DB_PASSWORD` và `BOOTSTRAP_ADMIN_PASSWORD` (12–72 ký tự ASCII); giữ file `.env` hiện có nếu đã cấu hình.

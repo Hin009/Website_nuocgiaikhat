@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { purchasingDate } from '../src/utils/purchasing-dates';
 
 test('home posters navigate and catalog prioritizes products by expiry', async ({ page }) => {
@@ -72,7 +73,9 @@ test('home posters navigate and catalog prioritizes products by expiry', async (
   await expect(carousel.getByRole('heading')).toContainText('Bật nắp tươi mát.');
   await expect(carousel.locator('.carousel-slide[aria-hidden="false"] img')).toBeVisible();
   expect(
-    await carousel.locator('.carousel-slide[aria-hidden="false"] img').evaluate((img) => img.complete && img.naturalWidth > 0),
+    await carousel
+      .locator('.carousel-slide[aria-hidden="false"] img')
+      .evaluate((img) => img.complete && img.naturalWidth > 0),
   ).toBe(true);
   await page.screenshot({ path: 'test-results/home-carousel-citrus.png', fullPage: false });
   await carousel.getByRole('button', { name: 'Poster trước', exact: true }).click();
@@ -99,5 +102,104 @@ test('home posters navigate and catalog prioritizes products by expiry', async (
   await expect(page.getByLabel('Sắp xếp sản phẩm')).toHaveValue('expiry');
   await expect(page.locator('.catalog-grid .product-name').first()).toHaveText('HSD gần nhất');
   expect(unexpected).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('customer storefront keeps real images proportional, supports broken-image fallback and shopping on desktop and mobile', async ({
+  page,
+}) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const image = await readFile(
+    new URL(
+      '../../backend/product-images/98e4c4ed-3a47-33a0-9f56-80112e74bbda.png',
+      import.meta.url,
+    ),
+  );
+  await page.route('**/store-test-product.png', (route) =>
+    route.fulfill({ contentType: 'image/png', body: image }),
+  );
+  await page.route('**/store-test-missing.png', (route) =>
+    route.fulfill({ status: 404, body: '' }),
+  );
+  const products = [
+    { id: 1, ten: 'Sữa hộp kiểm thử', loai_san_pham_id: 1, image: '/store-test-product.png' },
+    { id: 2, ten: 'Nước trái cây kiểm thử', loai_san_pham_id: 2, image: '/store-test-product.png' },
+    { id: 3, ten: 'Đồ uống ảnh dự phòng', loai_san_pham_id: 1, image: '/store-test-missing.png' },
+  ].map((product) => ({
+    ...product,
+    thuong_hieu_id: 1,
+    trang_thai: 'DANG_BAN',
+    hien_thi: true,
+    so_luong_co_ban: 30,
+    loai_bao_bi: 'HOP',
+    dung_tich: '180ml',
+    mo_ta: 'Thông tin sản phẩm kiểm thử.',
+    packages: [
+      { id: product.id, ten_quy_cach: 'Hộp', he_so_quy_doi: 1, gia_ban: 15000, dang_ban: true },
+    ],
+    images: [{ anh_chinh: true, duong_dan: product.image }],
+  }));
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    let data = [];
+    if (path === '/catalog/products') data = { items: products, total: products.length };
+    else if (/^\/catalog\/products\/\d+$/.test(path))
+      data = products.find((product) => product.id === Number(path.split('/').pop()));
+    else if (path === '/catalog/categories')
+      data = [
+        { id: 1, ten: 'Sữa hộp' },
+        { id: 2, ten: 'Nước trái cây' },
+      ];
+    else if (path === '/catalog/brands') data = [{ id: 1, ten: 'WaterBus' }];
+    return route.fulfill({ json: data });
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/products');
+  await expect(page.locator('.catalog-grid .product-card')).toHaveCount(3);
+  const firstPhoto = page.locator('.catalog-grid .product-photo').first();
+  await expect(firstPhoto).toBeVisible();
+  await firstPhoto.evaluate((img) => img.decode());
+  const photo = await firstPhoto.evaluate((img) => ({
+    fit: getComputedStyle(img).objectFit,
+    width: img.getBoundingClientRect().width,
+    frameWidth: img.parentElement.getBoundingClientRect().width,
+    height: img.getBoundingClientRect().height,
+    natural: [img.naturalWidth, img.naturalHeight],
+  }));
+  expect(photo.fit).toBe('contain');
+  expect(photo.width / photo.frameWidth).toBeGreaterThan(0.85);
+  expect(photo.height).toBeGreaterThan(220);
+  expect(photo.natural).toEqual([800, 1000]);
+  await expect(page.locator('.catalog-grid .product-illustration')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Nước trái cây', exact: true }).click();
+  await expect(page.locator('.catalog-grid .product-card')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Tất cả đồ uống', exact: true }).click();
+  await expect(page.locator('.catalog-grid .product-card')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Thêm Sữa hộp kiểm thử vào giỏ', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Giỏ hàng, 1 sản phẩm', exact: true })).toBeVisible();
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await expect(firstPhoto).toBeVisible();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Lọc', exact: true }).click();
+  await expect(page.locator('.filters-open')).toBeVisible();
+  await page.getByLabel('Chỉ xem còn hàng').check();
+  await page.getByRole('button', { name: 'Xem 3 sản phẩm', exact: true }).click();
+  await expect(page.locator('.filters-open')).toHaveCount(0);
+  await page.locator('.catalog-grid .product-name').first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sữa hộp kiểm thử');
+  const detailImage = page.locator('.detail-art img');
+  await expect(detailImage).toBeVisible();
+  expect(await detailImage.evaluate((img) => getComputedStyle(img).objectFit)).toBe('contain');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Thêm vào giỏ hàng', exact: true }).click();
+  await page.getByRole('link', { name: 'Xem giỏ hàng', exact: true }).click();
+  await expect(page.locator('.cart-item')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
 });

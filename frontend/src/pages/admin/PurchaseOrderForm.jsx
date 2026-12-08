@@ -1,14 +1,23 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { purchasingDate } from '@/utils/purchasing-dates';
 import { useQuery } from '@tanstack/react-query';
 import { supplierService } from '@/services/business';
 import { Link } from 'react-router-dom';
 import { Field } from '@/components/common/Shared';
-import { MoneyInput } from '@/components/common/MoneyInput';
 import { Button } from '@/components/ui/button';
+import { money } from '@/utils/format';
+import { MAX_PURCHASE_LINES, buildPurchaseItems, purchaseLineInfo } from '@/utils/purchase-order';
+import PurchaseOrderLines from './PurchaseOrderLines';
+import './purchase-order.css';
+
+const blankLine = (id) => ({ id, productId: '', choice: '', factor: '', quantity: '', cost: '' });
 
 export default function PurchaseOrderForm({ suppliers, products, onSubmit }) {
   const [supplierId, setSupplierId] = useState('');
+  const [lines, setLines] = useState(() => [blankLine(1)]);
+  const [error, setError] = useState('');
+  const nextId = useRef(2);
   const assigned = useQuery({
     queryKey: ['supplier-products', supplierId],
     queryFn: () => supplierService.products(supplierId),
@@ -17,69 +26,93 @@ export default function PurchaseOrderForm({ suppliers, products, onSubmit }) {
   const allowed = new Set((assigned.data || []).map(String));
   const availableProducts =
     supplierId && !assigned.isError
-      ? (products.data || []).filter((p) => allowed.has(String(p.id)))
+      ? (products.data || []).filter((product) => allowed.has(String(product.id)))
       : [];
-  const [productId, setProductId] = useState(''),
-    [choice, setChoice] = useState(''),
-    [factor, setFactor] = useState(''),
-    [quantity, setQuantity] = useState('');
-  const product = availableProducts.find((p) => String(p.id) === productId);
-  const retail = product?.packages.find((p) => Number(p.size) === 1);
-  const packaging = ['LOC', 'THUNG'].includes(choice) ? choice : null;
-  const size = packaging ? Number(factor) : choice === 'LE' ? 1 : null;
-  const unitName =
-    packaging === 'LOC'
-      ? 'lốc'
-      : packaging === 'THUNG'
-        ? 'thùng'
-        : choice === 'LE'
-          ? 'lẻ'
-          : 'quy cách';
+  const disabled =
+    !supplierId ||
+    assigned.isPending ||
+    assigned.isFetching ||
+    assigned.isError ||
+    products.isPending ||
+    products.isError;
+  const totals = lines.reduce(
+    (sum, line) => {
+      const info = purchaseLineInfo(line, availableProducts);
+      return {
+        count: sum.count + (info.product ? 1 : 0),
+        units: sum.units + info.units,
+        amount: sum.amount + Math.round(info.amount * 100),
+      };
+    },
+    { count: 0, units: 0, amount: 0 },
+  );
+  const update = (id, patch) => {
+    setError('');
+    setLines((previous) => previous.map((line) => (line.id === id ? { ...line, ...patch } : line)));
+  };
   return (
     <form
-      className="form-stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const data = new FormData(e.currentTarget);
-        onSubmit({
-          supplierId: data.get('supplier'),
-          expectedDate: data.get('expectedDate'),
-          productId,
-          quantity,
-          cost: data.get('cost'),
-          ...(packaging
-            ? { packaging, unitsPerPackage: Number(factor) }
-            : { packageId: retail?.packageId }),
-        });
+      className="purchase-order-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        try {
+          setError('');
+          if (disabled) throw new Error('Chờ tải đầy đủ sản phẩm của nhà cung cấp trước khi lưu.');
+          if (
+            !suppliers.data?.some(
+              (supplier) => String(supplier.id) === supplierId && supplier.trang_thai === 'HOP_TAC',
+            )
+          )
+            throw new Error('Chọn nhà cung cấp đang hợp tác.');
+          const data = new FormData(event.currentTarget);
+          const items = buildPurchaseItems(lines, availableProducts);
+          onSubmit({ supplierId, expectedDate: data.get('expectedDate'), items });
+        } catch (error) {
+          setError(error.message);
+        }
       }}
     >
-      <Field label="Nhà cung cấp">
-        <select
-          name="supplier"
-          required
-          value={supplierId}
-          onChange={(e) => {
-            setSupplierId(e.target.value);
-            setProductId('');
-            setChoice('');
-            setFactor('');
-            setQuantity('');
-          }}
-        >
-          <option value="">Chọn nhà cung cấp</option>
-          {suppliers.data
-            ?.filter((s) => s.trang_thai === 'HOP_TAC')
-            .map((s) => (
-              <option value={s.id} key={s.id}>
-                {s.ten}
-              </option>
-            ))}
-        </select>
-      </Field>
-      {suppliers.isError && <p className="form-error">{suppliers.error.message}</p>}
+      <fieldset className="purchase-order-header">
+        <legend>Thông tin đơn nhập</legend>
+        <div className="purchase-order-header-fields">
+          <Field label="Nhà cung cấp">
+            <select
+              name="supplier"
+              required
+              value={supplierId}
+              onChange={(event) => {
+                setSupplierId(event.target.value);
+                setLines([blankLine(nextId.current++)]);
+                setError('');
+              }}
+            >
+              <option value="">Chọn nhà cung cấp</option>
+              {(suppliers.data || [])
+                .filter((supplier) => supplier.trang_thai === 'HOP_TAC')
+                .map((supplier) => (
+                  <option value={supplier.id} key={supplier.id}>
+                    {supplier.ten}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field label="Ngày giao dự kiến">
+            <input type="date" name="expectedDate" required min={purchasingDate()} />
+          </Field>
+        </div>
+        <p className="muted-note">
+          Ngày nhập thực tế được ghi nhận khi nhận hàng. Đổi nhà cung cấp sẽ làm mới danh sách sản
+          phẩm bên dưới.
+        </p>
+      </fieldset>
+      {suppliers.isError && (
+        <p className="form-error" role="alert">
+          {suppliers.error.message}
+        </p>
+      )}
       {!suppliers.isPending &&
         !suppliers.isError &&
-        !suppliers.data?.some((s) => s.trang_thai === 'HOP_TAC') && (
+        !suppliers.data?.some((supplier) => supplier.trang_thai === 'HOP_TAC') && (
           <p className="muted-note">
             Chưa có nhà cung cấp đang hợp tác.{' '}
             <Link className="text-link" to="/admin/suppliers">
@@ -88,139 +121,87 @@ export default function PurchaseOrderForm({ suppliers, products, onSubmit }) {
             để thêm hoặc khôi phục hợp tác.
           </p>
         )}
-      <Field label="Ngày giao dự kiến">
-        <input type="date" name="expectedDate" required min={purchasingDate()} />
-      </Field>
-      <p className="muted-note">
-        Chọn ngày nhà cung cấp dự kiến giao hàng, từ hôm nay trở đi. Ngày nhập thực tế được ghi nhận
-        riêng khi nhận hàng.
-      </p>
-      <Field label="Sản phẩm">
-        <select
-          value={productId}
-          disabled={
-            !supplierId ||
-            assigned.isPending ||
-            assigned.isError ||
-            products.isPending ||
-            products.isError
-          }
-          required
-          onChange={(e) => {
-            setProductId(e.target.value);
-            setChoice('');
-            setFactor('');
-          }}
-        >
-          <option value="">Chọn sản phẩm</option>
-          {availableProducts.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </Field>
       {assigned.isError && (
-        <p className="form-error">
+        <p className="form-error" role="alert">
           Không tải được sản phẩm của NCC: {assigned.error.message}{' '}
           <button type="button" onClick={() => assigned.refetch()}>
             Thử lại
           </button>
         </p>
       )}
-      {products.isError && <p className="form-error">{products.error.message}</p>}
-      {supplierId &&
-        !assigned.isPending &&
-        !assigned.isError &&
-        !products.isPending &&
-        !products.isError &&
-        availableProducts.length === 0 && (
-          <p className="muted-note">
-            NCC chưa được gán sản phẩm.{' '}
-            <Link className="text-link" to="/admin/suppliers">
-              Chọn sản phẩm trong quản lý nhà cung cấp
-            </Link>{' '}
-            trước khi lập đơn đặt hàng.
-          </p>
-        )}
-      <Field label="Quy cách">
-        <select
-          required
-          disabled={!product}
-          value={choice}
-          onChange={(e) => {
-            setChoice(e.target.value);
-            setFactor(
-              ['LOC', 'THUNG'].includes(e.target.value)
-                ? String(
-                    product?.packages.find((p) => p.unit === e.target.value)?.size ||
-                      (e.target.value === 'LOC' ? 6 : 24),
-                  )
-                : '',
-            );
-          }}
-        >
-          <option value="">Chọn quy cách</option>
-          <option value="THUNG">Thùng</option>
-          <option value="LOC">Lốc</option>
-          <option value="LE" disabled={!retail}>
-            Lẻ
-          </option>
-        </select>
-      </Field>
-      {packaging && (
-        <>
-          <Field label={`Số đơn vị lẻ trong 1 ${unitName}`}>
-            <input
-              type="number"
-              min="2"
-              max="1000000"
-              step="1"
-              value={factor}
-              required
-              onChange={(e) => setFactor(e.target.value)}
-            />
-          </Field>
-          <p className="muted-note">
-            Kiểm tra đúng quy cách trên hàng giao. Ví dụ thùng 48 hộp thì nhập 48; số gợi ý có thể
-            chỉnh lại. Quy cách nhập mới không tự mở bán trên cửa hàng.
-          </p>
-        </>
-      )}
-      <Field label={`Số lượng ${unitName} đặt nhập`}>
-        <input
-          type="number"
-          min="1"
-          max="1000000"
-          step="1"
-          required
-          value={quantity}
-          onChange={(e) => setQuantity(e.target.value)}
-        />
-      </Field>
-      {!!size && Number(quantity) > 0 && (
-        <p className="receiving-summary" role="status">
-          {Number(quantity).toLocaleString('vi-VN')} {unitName} ×{' '}
-          {Number(size).toLocaleString('vi-VN')} ={' '}
-          {(Number(quantity) * Number(size)).toLocaleString('vi-VN')} đơn vị lẻ. Chỉ hàng đạt thực
-          nhận mới cộng vào kho.
+      {products.isError && (
+        <p className="form-error" role="alert">
+          {products.error.message}
         </p>
       )}
-      <Field label="Giá nhập mỗi quy cách (đ)">
-        <MoneyInput
-          key={`${supplierId}:${productId}:${choice}`}
-          data-field-control
-          name="cost"
-          required
+      {supplierId && !disabled && availableProducts.length === 0 && (
+        <p className="muted-note">
+          NCC chưa được gán sản phẩm.{' '}
+          <Link className="text-link" to="/admin/suppliers">
+            Chọn sản phẩm trong quản lý nhà cung cấp
+          </Link>{' '}
+          trước khi lập đơn đặt hàng.
+        </p>
+      )}
+      <fieldset className="purchase-order-details">
+        <legend>Chi tiết sản phẩm</legend>
+        <div className="purchase-lines-heading">
+          <p>Mỗi dòng là một sản phẩm và quy cách nhập.</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled || !availableProducts.length || lines.length >= MAX_PURCHASE_LINES}
+            onClick={() => {
+              const line = blankLine(nextId.current++);
+              setLines((previous) => [...previous, line]);
+              setError('');
+            }}
+          >
+            <Plus size={15} /> Thêm sản phẩm
+          </Button>
+        </div>
+        <PurchaseOrderLines
+          lines={lines}
+          products={availableProducts}
+          disabled={disabled}
+          onChange={update}
+          onRemove={(id) => {
+            setLines((previous) => previous.filter((line) => line.id !== id));
+            setError('');
+          }}
         />
-      </Field>
-      <p className="muted-note">
-        Giá của nguyên một {unitName}, không phải giá của một đơn vị lẻ. Sau khi tạo có thể nhận
-        hàng ngay; chưa cộng tồn hoặc công nợ.
-      </p>
-      <Button type="submit" disabled={!product || !choice || assigned.isFetching}>
-        Tạo đơn nhập hàng
-      </Button>
+        <p className="muted-note">
+          Đơn giá là giá nguyên một lốc/thùng hoặc đơn vị lẻ đã chọn. Quy cách nhập mới không tự mở
+          bán. Tối đa 100 dòng.
+        </p>
+      </fieldset>
+      <dl className="purchase-order-totals" aria-live="polite">
+        <div>
+          <dt>Số dòng sản phẩm</dt>
+          <dd>{totals.count}</dd>
+        </div>
+        <div>
+          <dt>Tổng đơn vị lẻ</dt>
+          <dd>{totals.units.toLocaleString('vi-VN')}</dd>
+        </div>
+        <div>
+          <dt>Tổng tiền dự kiến</dt>
+          <dd>{money(totals.amount / 100)}</dd>
+        </div>
+      </dl>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="purchase-order-actions">
+        <p className="muted-note">
+          Lưu chung toàn bộ đơn và các dòng chi tiết. Chưa cộng tồn kho hoặc công nợ.
+        </p>
+        <Button type="submit" disabled={disabled || !availableProducts.length || !lines.length}>
+          Tạo đơn nhập hàng
+        </Button>
+      </div>
     </form>
   );
 }

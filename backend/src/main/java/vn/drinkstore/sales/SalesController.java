@@ -5,14 +5,13 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-import vn.drinkstore.common.Db;
 import vn.drinkstore.security.Access;
 
 @RestController
 @RequestMapping("/api/v1")
 public class SalesController {
-    private final Db db; private final Access access; private final CartService carts; private final OrderService orders;
-    public SalesController(Db db,Access access,CartService carts,OrderService orders) { this.db=db; this.access=access; this.carts=carts; this.orders=orders; }
+    private final Access access; private final CartService carts; private final OrderService orders;
+    public SalesController(Access access,CartService carts,OrderService orders) { this.access=access; this.carts=carts; this.orders=orders; }
     public record CartItem(@Min(1) @Max(1000000) int quantity) {}
     public record Checkout(@Positive long addressId,@Size(max=2000) String note,@NotBlank String paymentMethod,@Size(max=70) String couponCode,@Size(max=100) List<@NotNull @Positive Long> packageIds,@NotNull UUID requestKey) {}
     public record Quote(@Size(max=100) List<@NotNull @Positive Long> packageIds,@Size(max=70) String couponCode) {}
@@ -25,7 +24,7 @@ public class SalesController {
     @PostMapping("/orders") @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public Object checkout(@Valid @RequestBody Checkout r) { return orders.checkoutOnce(access.customer(),r.addressId(),r.note(),r.paymentMethod(),r.couponCode(),r.packageIds(),r.requestKey(),r.toString()); }
     @GetMapping("/orders") public Object mine(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        long customer=access.customer(); return db.page("select * from don_hang where khach_hang_id=? order by id desc","select count(*) from don_hang where khach_hang_id=?",List.of(customer),page,size);
+        return orders.listCustomer(access.customer(),page,size);
     }
     @GetMapping("/orders/{id}") public Object order(@PathVariable long id) { return orders.detail(id,access.customer()); }
     public record Note(@Size(max=2000) String note) {}
@@ -33,8 +32,7 @@ public class SalesController {
     @PostMapping("/orders/{id}/reorder") public Object reorder(@PathVariable long id) { return carts.reorder(access.customer(),id); }
     @GetMapping("/staff/orders") @PreAuthorize("@access.has('ORDER_UPDATE')")
     public Object all(@RequestParam(required=false) String status,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        String where=status==null?"":" where trang_thai=?";
-        return db.page("select * from don_hang"+where+" order by id desc","select count(*) from don_hang"+where,status==null?List.of():List.of(status),page,size);
+        return orders.listStaff(status,page,size);
     }
     @GetMapping("/staff/orders/{id}") @PreAuthorize("@access.has('ORDER_UPDATE')") public Object staffOrder(@PathVariable long id) { return orders.detail(id,null); }
     @PatchMapping("/staff/orders/{id}/status") @PreAuthorize("@access.has('ORDER_UPDATE')")

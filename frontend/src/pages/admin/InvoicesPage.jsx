@@ -65,9 +65,7 @@ export default function InvoicesPage() {
     );
   const bounds = reportPeriodBounds(period);
   const available = (query.data || []).filter(isManagedInvoice);
-  const methods = [
-    ...new Set([...Object.keys(invoicePaymentLabels), ...available.flatMap(invoicePaymentMethods)]),
-  ];
+  const methods = ['BANK_TRANSFER', 'CASH'];
   const rows = available.filter(
     (row) =>
       normalize(

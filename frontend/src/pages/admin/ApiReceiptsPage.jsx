@@ -222,7 +222,7 @@ export default function ApiReceiptsPage() {
             <EmptyState
               title={
                 from || to
-                  ? 'Không có đơn nhập hàng  trong khoảng ngày đã chọn'
+                  ? 'Không có đơn nhập hàng trong khoảng ngày đã chọn'
                   : 'Không đơn nhập hàng  chờ nhận'
               }
               description="Đơn đã lập phiếu nhận hoặc đã nhận đủ được theo dõi ở bảng nhập hàng bên dưới. Đơn nhận một phần sẽ hiện lại sau khi xác nhận phiếu."
@@ -334,6 +334,7 @@ export default function ApiReceiptsPage() {
       <SupplierReturns from={from} to={to} />
       <Dialog open={!!dialog} onOpenChange={(v) => !v && setDialog(null)}>
         <DialogContent
+          className={dialog?.type === 'order' ? 'purchase-order-dialog' : undefined}
           title={
             dialog?.type === 'receive'
               ? 'Kiểm nhận và trả hàng lỗi'

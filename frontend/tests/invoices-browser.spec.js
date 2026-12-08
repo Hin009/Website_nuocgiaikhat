@@ -175,17 +175,17 @@ for (const role of ['QUAN_TRI_VIEN', 'NHAN_VIEN']) {
     ).toBeVisible();
     await search.fill('');
     const method = page.getByLabel('Phương thức thanh toán', { exact: true });
+    await expect(method.locator('option')).toHaveText([
+      'Tất cả thanh toán',
+      'Chuyển khoản',
+      'Tiền mặt',
+    ]);
     await method.selectOption('BANK_TRANSFER');
     await expect(page.locator('.invoice-list-table .invoice-code')).toHaveText(['HD-41']);
     await expect(stats.nth(1)).toContainText('105.000');
     await method.selectOption('CASH');
     await expect(page.locator('.invoice-list-table .invoice-code')).toHaveText(['HD-46']);
     await expect(stats.nth(1)).toContainText('76.000');
-    await method.selectOption('COD');
-    await expect(page.locator('.invoice-list-table .invoice-code')).toHaveText(['HD-47']);
-    await method.selectOption('QR');
-    await expect(stats.nth(0)).toHaveText('0');
-    await expect(page.getByText('Không có hóa đơn', { exact: true })).toBeVisible();
     await method.selectOption('');
     const timeFilter = page.getByLabel('Lọc theo', { exact: true });
     await timeFilter.selectOption('day');
