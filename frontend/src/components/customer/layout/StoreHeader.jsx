@@ -10,7 +10,6 @@ import {
   Leaf,
   LogOut,
   ArrowRight,
-  Package,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -77,9 +76,6 @@ export default function StoreHeader() {
           <span>
             <Leaf size={13} /> Một ngụm tươi mới, một ngày hứng khởi.
           </span>
-          <Link to="/shipping-returns">
-            Giao hàng & đổi trả <ArrowRight size={13} />
-          </Link>
         </div>
       </div>
       <header className="store-header">
@@ -87,13 +83,6 @@ export default function StoreHeader() {
           <Brand />
           <SearchForm onSearch={close} />
           <div className="header-actions">
-            <Link className="header-help" to="/account/orders">
-              <Package size={22} />
-              <span>
-                <small>Theo dõi</small>
-                <strong>Đơn hàng</strong>
-              </span>
-            </Link>
             <div className="account-menu">
               <Link to={customer ? '/account' : '/login'} className="account-link">
                 <UserRound size={23} />

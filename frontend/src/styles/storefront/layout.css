@@ -53,8 +53,14 @@
   max-width: 470px;
   gap: 8px;
 }
-.customer-storefront .header-search:focus-within {
+.customer-storefront .header-search:focus-within,
+.customer-storefront .mobile-search:focus-within {
   border-color: #c79c76;
+}
+.customer-storefront .header-search input,
+.customer-storefront .mobile-search input {
+  outline: none;
+  box-shadow: none;
 }
 .customer-storefront .header-search input {
   padding: 9px 0;
@@ -410,6 +416,7 @@
     margin: 4px 16px 18px;
     padding: 4px 5px 4px 16px;
     background: #faf4e9;
+    border: 1px solid transparent;
     border-radius: 30px;
   }
   .customer-storefront .mobile-search input {

@@ -58,6 +58,13 @@ test('Giỏ hàng → đăng nhập → tạo đơn → xem và hủy đơn', as
   await expect(page.locator('.cart-item')).toHaveCount(1);
   await page.getByRole('button', { name: 'Tăng số lượng' }).click();
   await page.getByRole('link', { name: 'Tiến hành đặt đơn' }).click();
+  await expect(page).toHaveURL(/cart/);
+  await expect(page.getByRole('dialog', { name: 'Đăng nhập để đặt hàng' })).toBeVisible();
+  await page.getByRole('button', { name: 'Tiếp tục mua sắm', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.cart-item')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Tiến hành đặt đơn' }).click();
+  await page.getByRole('link', { name: 'Đăng nhập ngay', exact: true }).click();
   await expect(page).toHaveURL(/login/);
   await page.getByRole('button', { name: 'Khách hàng', exact: true }).click();
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();

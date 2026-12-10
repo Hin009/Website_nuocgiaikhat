@@ -168,7 +168,7 @@ test('customer storefront keeps real images proportional, supports broken-image 
   expect(photo.height).toBeGreaterThan(220);
   expect(photo.natural).toEqual([800, 1000]);
   await expect(page.locator('.catalog-grid .product-illustration')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Nước trái cây', exact: true }).click();
+  await page.getByRole('radio', { name: /^Nước trái cây/ }).check();
   await expect(page.locator('.catalog-grid .product-card')).toHaveCount(1);
   await page.getByRole('button', { name: 'Tất cả đồ uống', exact: true }).click();
   await expect(page.locator('.catalog-grid .product-card')).toHaveCount(3);

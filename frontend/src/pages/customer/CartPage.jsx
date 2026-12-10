@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Trash2, ShoppingCart, Truck } from 'lucide-react';
 import { useCart } from '@/contexts/CartContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useProducts } from '@/hooks/useData';
 import {
   Breadcrumb,
@@ -13,6 +14,7 @@ import {
   Quantity,
 } from '@/components/common/Shared';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { DrinkArt } from '@/components/customer/DrinkArt';
 import {
@@ -87,6 +89,8 @@ export function OrderSummary({
 }
 export default function CartPage() {
   const cart = useCart();
+  const { user, loading: authLoading } = useAuth();
+  const [loginRequired, setLoginRequired] = useState(false);
   const products = useProducts();
   const options = useQuery({
     queryKey: ['checkout-options'],
@@ -262,7 +266,15 @@ export default function CartPage() {
                 </p>
               ) : (
                 <Button asChild className="full-width">
-                  <Link to="/checkout">
+                  <Link
+                    to="/checkout"
+                    onClick={(event) => {
+                      if (authLoading || !user) {
+                        event.preventDefault();
+                        if (!authLoading) setLoginRequired(true);
+                      }
+                    }}
+                  >
                     Tiến hành đặt đơn <ArrowRight size={17} />
                   </Link>
                 </Button>
@@ -271,6 +283,21 @@ export default function CartPage() {
           </div>
         )}
       </QueryState>
+      <Dialog open={loginRequired && !user} onOpenChange={setLoginRequired}>
+        <DialogContent
+          title="Đăng nhập để đặt hàng"
+          description="Vui lòng đăng nhập trước khi đặt hàng. Các sản phẩm trong giỏ hàng của bạn sẽ được giữ lại."
+        >
+          <div className="dialog-actions">
+            <Button variant="outline" onClick={() => setLoginRequired(false)}>
+              Tiếp tục mua sắm
+            </Button>
+            <Button asChild>
+              <Link to="/login?redirect=%2Fcheckout">Đăng nhập ngay</Link>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <ConfirmDialog
         open={!!removeId}
         onOpenChange={(v) => !v && setRemoveId(null)}

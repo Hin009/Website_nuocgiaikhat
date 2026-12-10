@@ -30,16 +30,6 @@ export default function CatalogPage() {
         <button type="button" aria-pressed={!category} onClick={() => setFilter('category', '')}>
           Tất cả đồ uống
         </button>
-        {(categories.data || []).map((item) => (
-          <button
-            type="button"
-            key={item.id}
-            aria-pressed={category === item.id}
-            onClick={() => setFilter('category', item.id)}
-          >
-            {item.name}
-          </button>
-        ))}
       </div>
       <div className="catalog-layout">
         <CatalogFilters
