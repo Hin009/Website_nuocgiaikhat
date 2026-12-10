@@ -36,7 +36,17 @@ for (const role of ['KHACH_HANG', 'NHAN_VIEN', 'QUAN_TRI_VIEN']) {
       await route.fulfill({ json: data });
     });
     await page.goto(management ? '/admin/profile' : '/account');
-    const section = page.getByRole('region', { name: 'Đổi mật khẩu của tôi', exact: true });
+    const trigger = page.getByRole('button', { name: 'Đổi mật khẩu', exact: true });
+    const section = page.getByRole('dialog', { name: 'Đổi mật khẩu', exact: true });
+    await expect(page.getByLabel('Mật khẩu hiện tại', { exact: true })).toHaveCount(0);
+    await trigger.click();
+    await expect(section).toBeVisible();
+    await section.getByLabel('Mật khẩu hiện tại', { exact: true }).fill('TemporaryPassword');
+    await section.getByRole('button', { name: 'Hủy', exact: true }).click();
+    await expect(section).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(section.getByLabel('Mật khẩu hiện tại', { exact: true })).toHaveValue('');
     await section.getByLabel('Mật khẩu hiện tại', { exact: true }).fill('TestPass123!');
     await expect(section.getByRole('button', { name: 'Hiện mật khẩu', exact: true })).toHaveCount(
       0,

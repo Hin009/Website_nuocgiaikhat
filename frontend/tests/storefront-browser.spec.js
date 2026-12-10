@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { purchasingDate } from '../src/utils/purchasing-dates';
 
-test('home posters navigate and catalog prioritizes products by expiry', async ({ page }) => {
+test('home keeps a single banner and catalog prioritizes products by expiry', async ({ page }) => {
   const errors = [],
     unexpected = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -38,59 +38,29 @@ test('home posters navigate and catalog prioritizes products by expiry', async (
     await route.fulfill({ json: data });
   });
   await page.goto('/');
-  const carousel = page.getByRole('region', { name: 'Bộ sưu tập WaterBus', exact: true });
-  await expect(carousel.getByRole('heading')).toContainText('Một ngụm tươi mới.');
-  await expect(page.locator('.hero-proof')).toHaveCount(0);
+  const hero = page.getByRole('region', { name: 'Bộ sưu tập WaterBus', exact: true });
+  await expect(hero.getByRole('heading')).toContainText('Một ngụm tươi mới.');
+  await expect(hero.locator('img')).toHaveCount(1);
+  await expect(hero.getByRole('button')).toHaveCount(0);
+  await hero.locator('img').evaluate((image) => image.decode());
+  await expect(page.locator('.cart-link .lucide-shopping-cart')).toHaveCount(1);
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    const sizes = [];
-    const controls = [];
-    for (let i = 1; i <= 3; i++) {
-      await carousel.getByRole('button', { name: 'Xem poster ' + i, exact: true }).click();
-      await expect(carousel.getByRole('heading')).toHaveCount(1);
-      sizes.push(await carousel.boundingBox());
-      const controlBox = await carousel.locator('.carousel-controls').boundingBox();
-      controls.push({ y: controlBox.y - sizes.at(-1).y });
-      await expect(carousel.getByRole('link')).toHaveCount(1);
-    }
-    expect(
-      Math.max(...sizes.map((r) => r.height)) - Math.min(...sizes.map((r) => r.height)),
-    ).toBeLessThan(1);
-    expect(
-      Math.max(...sizes.map((r) => r.width)) - Math.min(...sizes.map((r) => r.width)),
-    ).toBeLessThan(1);
-    expect(
-      Math.max(...controls.map((r) => r.y)) - Math.min(...controls.map((r) => r.y)),
-    ).toBeLessThan(1);
+    await expect(hero.locator('img')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
+    const nameSize = await page
+      .locator('.product-name')
+      .first()
+      .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+    expect(nameSize).toBeGreaterThanOrEqual(12);
+    expect(nameSize).toBeLessThanOrEqual(16);
   }
   await page.setViewportSize({ width: 1280, height: 800 });
-  await carousel.getByRole('button', { name: 'Xem poster 1', exact: true }).click();
-
-  await carousel.getByRole('button', { name: 'Poster tiếp theo', exact: true }).click();
-  await expect(carousel.getByRole('heading')).toContainText('Bật nắp tươi mát.');
-  await expect(carousel.locator('.carousel-slide[aria-hidden="false"] img')).toBeVisible();
-  expect(
-    await carousel
-      .locator('.carousel-slide[aria-hidden="false"] img')
-      .evaluate((img) => img.complete && img.naturalWidth > 0),
-  ).toBe(true);
-  await page.screenshot({ path: 'test-results/home-carousel-citrus.png', fullPage: false });
-  await carousel.getByRole('button', { name: 'Poster trước', exact: true }).click();
-  await carousel.getByRole('button', { name: 'Poster trước', exact: true }).click();
-  await expect(carousel.getByRole('heading')).toContainText('Chậm một chút.');
-  await carousel.getByRole('button', { name: 'Xem poster 2', exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(
-    carousel.getByRole('button', { name: 'Poster tiếp theo', exact: true }),
-  ).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
-    true,
-  );
-  await page.screenshot({ path: 'test-results/home-carousel-mobile.png', fullPage: false });
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.screenshot({ path: 'test-results/waterbus-home-desktop.png', fullPage: true });
+  await hero.getByRole('link', { name: 'Khám phá ngay' }).click();
+  await expect(page).toHaveURL(/\/products$/);
   await page.goto('/products');
   await page.getByLabel('Sắp xếp sản phẩm').selectOption('expiry');
   await expect(page.locator('.catalog-grid .product-name')).toHaveText([
@@ -101,6 +71,32 @@ test('home posters navigate and catalog prioritizes products by expiry', async (
   await page.goto('/products?sort=newest');
   await expect(page.getByLabel('Sắp xếp sản phẩm')).toHaveValue('expiry');
   await expect(page.locator('.catalog-grid .product-name').first()).toHaveText('HSD gần nhất');
+  // The redesigned header keeps search and mobile navigation connected to real routes.
+  await page.getByLabel('Tìm đồ uống', { exact: true }).fill('  chua ghi  ');
+  await page
+    .locator('.header-search')
+    .getByRole('button', { name: 'Tìm kiếm', exact: true })
+    .click();
+  await expect(page.locator('.catalog-grid .product-name')).toHaveText(['HSD chưa ghi']);
+  await expect(page.getByLabel('Tìm đồ uống', { exact: true })).toHaveValue('chua ghi');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Mở menu', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Đóng menu', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  await page.getByLabel('Tìm sản phẩm trên điện thoại').fill('con xa');
+  await page
+    .locator('.mobile-search')
+    .getByRole('button', { name: 'Tìm kiếm', exact: true })
+    .click();
+  await expect(page.locator('.catalog-grid .product-name')).toHaveText(['HSD còn xa']);
+  await expect(page.getByRole('button', { name: 'Mở menu', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  await page.goto('/');
+  await page.screenshot({ path: 'test-results/waterbus-home-mobile.png', fullPage: true });
   expect(unexpected).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -188,7 +184,11 @@ test('customer storefront keeps real images proportional, supports broken-image 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Lọc', exact: true }).click();
   await expect(page.locator('.filters-open')).toBeVisible();
-  await page.getByLabel('Chỉ xem còn hàng').check();
+  // URL-driven controls update after React Router finishes navigation.
+  const stockFilter = page.getByLabel('Chỉ xem còn hàng');
+  await stockFilter.click();
+  await expect(stockFilter).toBeChecked();
+  await expect(page).toHaveURL(/stock=1/);
   await page.getByRole('button', { name: 'Xem 3 sản phẩm', exact: true }).click();
   await expect(page.locator('.filters-open')).toHaveCount(0);
   await page.locator('.catalog-grid .product-name').first().click();

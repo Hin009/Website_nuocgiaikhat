@@ -7,7 +7,7 @@ import { authService } from '@/services';
 import { Field } from '@/components/common/Shared';
 import { Button } from '@/components/ui/button';
 
-export default function ChangePasswordForm({ management = false }) {
+export default function ChangePasswordForm({ management = false, onCancel }) {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const [oldPassword, setOldPassword] = useState('');
@@ -41,75 +41,73 @@ export default function ChangePasswordForm({ management = false }) {
     }
   };
   return (
-    <section className="profile-password-section" aria-label="Đổi mật khẩu của tôi">
-      <h3>Đổi mật khẩu</h3>
-      <p className="muted-note">
-        Nhập mật khẩu hiện tại để tự đổi mật khẩu. Sau khi đổi thành công, bạn sẽ cần đăng nhập lại
-        trên các thiết bị.
-      </p>
-      <form className="form-stack" onSubmit={submit} noValidate>
-        {[
-          {
-            name: 'old',
-            label: 'Mật khẩu hiện tại',
-            toggleLabel: 'mật khẩu hiện tại',
-            value: oldPassword,
-            onChange: setOldPassword,
-            autoComplete: 'current-password',
-          },
-          {
-            name: 'next',
-            label: 'Mật khẩu mới',
-            toggleLabel: 'mật khẩu mới',
-            value: newPassword,
-            onChange: setNewPassword,
-            autoComplete: 'new-password',
-          },
-          {
-            name: 'confirm',
-            label: 'Xác nhận mật khẩu mới',
-            toggleLabel: 'mật khẩu xác nhận',
-            value: confirmPassword,
-            onChange: setConfirmPassword,
-            autoComplete: 'new-password',
-          },
-        ].map(({ name, label, toggleLabel, value, onChange, autoComplete }) => (
-          <Field key={name} label={label}>
-            <div className="password-input">
-              <input
-                type={visible[name] ? 'text' : 'password'}
-                autoComplete={autoComplete}
-                maxLength={72}
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-                disabled={busy}
-              />
-              <button
-                type="button"
-                aria-label={(visible[name] ? 'Ẩn ' : 'Hiện ') + toggleLabel}
-                title={(visible[name] ? 'Ẩn ' : 'Hiện ') + toggleLabel}
-                aria-pressed={visible[name]}
-                onClick={() => setVisible((previous) => ({ ...previous, [name]: !previous[name] }))}
-                disabled={busy}
-              >
-                {visible[name] ? (
-                  <EyeOff size={18} aria-hidden="true" />
-                ) : (
-                  <Eye size={18} aria-hidden="true" />
-                )}
-              </button>
-            </div>
-          </Field>
-        ))}
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
+    <form className="form-stack change-password-form" onSubmit={submit} noValidate>
+      {[
+        {
+          name: 'old',
+          label: 'Mật khẩu hiện tại',
+          toggleLabel: 'mật khẩu hiện tại',
+          value: oldPassword,
+          onChange: setOldPassword,
+          autoComplete: 'current-password',
+        },
+        {
+          name: 'next',
+          label: 'Mật khẩu mới',
+          toggleLabel: 'mật khẩu mới',
+          value: newPassword,
+          onChange: setNewPassword,
+          autoComplete: 'new-password',
+        },
+        {
+          name: 'confirm',
+          label: 'Xác nhận mật khẩu mới',
+          toggleLabel: 'mật khẩu xác nhận',
+          value: confirmPassword,
+          onChange: setConfirmPassword,
+          autoComplete: 'new-password',
+        },
+      ].map(({ name, label, toggleLabel, value, onChange, autoComplete }) => (
+        <Field key={name} label={label}>
+          <div className="password-input">
+            <input
+              type={visible[name] ? 'text' : 'password'}
+              autoComplete={autoComplete}
+              maxLength={72}
+              value={value}
+              onChange={(event) => onChange(event.target.value)}
+              disabled={busy}
+            />
+            <button
+              type="button"
+              aria-label={(visible[name] ? 'Ẩn ' : 'Hiện ') + toggleLabel}
+              title={(visible[name] ? 'Ẩn ' : 'Hiện ') + toggleLabel}
+              aria-pressed={visible[name]}
+              onClick={() => setVisible((previous) => ({ ...previous, [name]: !previous[name] }))}
+              disabled={busy}
+            >
+              {visible[name] ? (
+                <EyeOff size={18} aria-hidden="true" />
+              ) : (
+                <Eye size={18} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </Field>
+      ))}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="password-form-actions">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+          Hủy
+        </Button>
         <Button type="submit" disabled={busy}>
           {busy ? 'Đang đổi mật khẩu…' : 'Đổi mật khẩu'}
         </Button>
-      </form>
-    </section>
+      </div>
+    </form>
   );
 }

@@ -1,6 +1,6 @@
 # Ghép frontend với schema 13UC mới
 
-Base URL `http://localhost:8080/api/v1`, đăng nhập/đăng ký bằng email. Dùng [client TypeScript](../examples/frontend/api.ts).
+Base URL `http://localhost:8080/api/v1`, đăng nhập/đăng ký bằng email. Frontend đang dùng [client JavaScript](../../frontend/src/services/api.js).
 
 Catalog trả `packages` gồm ID quy cách, tên quy cách, đơn vị, hệ số, giá và lượng có thể mua. `gia_tu` là giá thấp nhất của quy cách đang bán. Giỏ và dòng nhập dùng **packageId**, không dùng productId. Yêu thích và chi tiết catalog vẫn dùng ID sản phẩm. Giá vốn không trả cho khách. Giá giỏ thay đổi cần cập nhật lại trước checkout.
 

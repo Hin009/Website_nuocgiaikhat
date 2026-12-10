@@ -2,7 +2,7 @@ import { canPurchase } from '@/utils/inventory';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Trash2, ShoppingBag, Truck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Trash2, ShoppingCart, Truck } from 'lucide-react';
 import { useCart } from '@/contexts/CartContext';
 import { useProducts } from '@/hooks/useData';
 import {
@@ -128,7 +128,7 @@ export default function CartPage() {
       <QueryState query={{ ...products, isPending: products.isPending || cart.loading }}>
         {!cart.items.length ? (
           <EmptyState
-            icon={ShoppingBag}
+            icon={ShoppingCart}
             title="Giỏ hàng đang chờ chút tươi mát"
             description="Thêm những thức uống yêu thích và quay lại đây nhé."
             action={

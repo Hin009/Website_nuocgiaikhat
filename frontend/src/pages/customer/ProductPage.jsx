@@ -1,7 +1,7 @@
 import { canPurchase } from '@/utils/inventory';
 import { useParams, Link } from 'react-router-dom';
 import { useState } from 'react';
-import { ShoppingBag, Truck, Leaf, ArrowRight } from 'lucide-react';
+import { ShoppingCart, Truck, Leaf, ArrowRight } from 'lucide-react';
 import { useProduct, useProducts, useCategories } from '@/hooks/useData';
 import { useCart } from '@/contexts/CartContext';
 import { Breadcrumb, QueryState, Quantity, SectionHeading } from '@/components/common/Shared';
@@ -89,7 +89,7 @@ function ProductDetail({ product }) {
           <div className="purchase-row">
             <Quantity value={quantity} max={max} onChange={setQuantity} />
             <Button disabled={max < 1} onClick={() => add(p, quantity, unit)}>
-              <ShoppingBag size={18} />
+              <ShoppingCart size={18} />
               {available ? 'Thêm vào giỏ hàng' : 'Tạm hết hàng'}
             </Button>
           </div>

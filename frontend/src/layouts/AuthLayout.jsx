@@ -1,6 +1,6 @@
 import { Outlet, Link } from 'react-router-dom';
 import { ArrowLeft, Leaf } from 'lucide-react';
-import { Brand } from './CustomerLayout';
+import { Brand } from '@/components/customer/layout/Brand';
 import { HeroArtwork } from '@/components/customer/DrinkArt';
 export default function AuthLayout({ management = false, children }) {
   return (

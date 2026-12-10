@@ -1,101 +1,86 @@
-# Kiến trúc 3 lớp — đợt chuyển đổi đầu tiên
+# Kiến trúc backend
 
-Dự án đang chuyển từng phân hệ sang kiến trúc 3 lớp. Đợt đầu áp dụng cho giỏ hàng, đặt đơn, tính voucher khi đặt hàng, hóa đơn, thu tiền và hoàn tiền thủ công. Chưa coi toàn bộ backend đã hoàn tất chuyển đổi.
+## Bản đồ thư mục
 
-## Ba lớp và trách nhiệm
+```text
+backend/
+├── src/main/java/vn/drinkstore/
+│   ├── DrinkStoreApplication.java  # Điểm khởi động Spring Boot
+│   ├── administration/            # Tài khoản, vai trò quản trị
+│   ├── auth/                      # Đăng nhập, OTP, đổi email, bootstrap admin
+│   ├── billing/                   # Hóa đơn, thu/hoàn tiền, chuyển khoản QR
+│   ├── catalog/                   # Danh mục công khai, sản phẩm, đánh giá
+│   ├── customer/                  # Hồ sơ, địa chỉ, yêu thích
+│   ├── management/                # Quản lý sản phẩm, NCC, khuyến mãi
+│   ├── purchasing/                # Đặt/nhận hàng, trả NCC, công nợ
+│   ├── reporting/                 # Báo cáo tồn, doanh thu, lãi sản phẩm
+│   ├── sales/                     # Giỏ hàng, đơn hàng, tính voucher
+│   ├── infrastructure/schema/     # Tất cả bean migration khi khởi động
+│   ├── security/                  # Xác thực và phân quyền
+│   └── common/                    # Lỗi, JDBC, tiện ích, audit repository
+├── src/main/resources/
+│   ├── application.yml            # Cấu hình qua biến môi trường
+│   └── db/migrations/             # SQL được các bean migration đọc
+├── database/                      # Snapshot khởi tạo và manifest ảnh
+├── product-images/                # Ảnh ban đầu đóng gói vào Docker
+├── scripts/                       # Chạy Java, xuất ảnh, kiểm tra giá
+├── docs/                          # Tài liệu
+├── compose.yaml                   # Dịch vụ API và PostgreSQL, volume
+├── Dockerfile                     # Đóng gói API
+└── pom.xml                        # Dependency và build Maven
+```
 
-| Lớp | Thành phần | Trách nhiệm |
-| --- | --- | --- |
-| Giao tiếp / trình bày | React và REST Controller | Nhận thao tác, kiểm tra định dạng đầu vào, kiểm tra quyền ở endpoint, gọi Service và trả kết quả |
-| Nghiệp vụ | Các lớp `*Service` | Tính tiền, kiểm tra trạng thái, điều phối đặt hàng, thanh toán, áp dụng voucher và quản lý transaction |
-| Truy cập dữ liệu | Các lớp trong package `repository` | Chứa SQL, truy vấn, ghi dữ liệu và thực hiện khóa dòng trên PostgreSQL |
+## Quy tắc phân lớp
 
-PostgreSQL là nơi lưu trữ dữ liệu; bản thân database không thay thế cho lớp truy cập dữ liệu trong mã nguồn. MVC là cách phân chia khác; phần backend này được trình bày theo kiến trúc 3 lớp.
+Giữ package theo phân hệ để đọc trọn một chức năng tại một nơi. Trong mỗi phân hệ đã chuyển đổi, Controller và Service ở gốc phân hệ, Repository nằm trong `repository/`.
 
 ```mermaid
 flowchart LR
-    UI[React] --> Controller[REST Controller]
+    Client[React] --> Controller
     Controller --> Service[Service: nghiệp vụ và transaction]
-    Service --> Repository[Repository: SQL và khóa dữ liệu]
+    Service --> Repository[Repository: SQL và khóa dòng]
     Repository --> Db[Db / JdbcTemplate]
     Db --> PostgreSQL[(PostgreSQL)]
 ```
 
-`Db` tiếp tục là công cụ JDBC dùng chung phía dưới Repository. Service đã chuyển đổi không phụ thuộc vào `Db`, `JdbcTemplate` hoặc `DataSource`. `RowValues` chỉ đổi kiểu số/tiền trong các bản ghi `Map`, không mở kết nối hay truy vấn dữ liệu.
+| Thành phần | Trách nhiệm |
+| --- | --- |
+| `*Controller` | Endpoint, tham số, kiểm tra định dạng và quyền, gọi Service |
+| `*Service` | Kiểm tra nghiệp vụ, điều phối, tính tiền và transaction |
+| `repository/*Repository` | SQL, đọc/ghi dữ liệu, khóa dòng |
+| `infrastructure/schema/*Schema` | Nâng cấp database khi khởi động |
+| `common/Db` | Tiện ích JDBC, phân trang và chuyển bản ghi |
+| `common/RowValues` | Đổi kiểu số/tiền trong `Map`, không truy vấn database |
 
-## Cấu trúc đã chuyển đổi
+Controller đã chuyển không gọi Repository hoặc JDBC. Service đã chuyển không phụ thuộc `Db`, `JdbcTemplate`, `DataSource`. Repository không gọi Service hoặc Controller.
+Đặt `@Transactional` ở Service cho nghiệp vụ gồm nhiều thao tác ghi; các Repository tham gia cùng giao dịch. Giữ nguyên thứ tự khóa đơn, thanh toán, sản phẩm và trigger tồn kho.
 
-```text
-vn.drinkstore
-├── sales
-│   ├── SalesController.java
-│   ├── OrderService.java
-│   ├── CartService.java
-│   ├── PromotionService.java
-│   └── repository
-│       ├── OrderRepository.java
-│       ├── CartRepository.java
-│       └── PromotionRepository.java
-├── billing
-│   ├── BillingController.java
-│   ├── BillingService.java
-│   └── repository
-│       └── BillingRepository.java
-└── common
-    ├── Db.java
-    ├── RowValues.java
-    └── repository
-        └── AuditRepository.java
-```
+## Phạm vi đã tách lớp
 
-Giữ cách chia package theo phân hệ; không cần gom toàn bộ Controller, Service và Repository vào ba thư mục lớn. Ranh giới lớp được thể hiện bằng trách nhiệm và chiều phụ thuộc.
+| Phân hệ | Luồng đã tách |
+| --- | --- |
+| `catalog` | Danh sách/chi tiết sản phẩm, danh mục, thương hiệu, khuyến mãi, đánh giá, tùy chọn checkout |
+| `reporting` | Sản phẩm cho nhân viên, chi tiết tồn, nhập hàng, doanh thu, trạng thái đơn, khuyến mãi, giấy tờ, lãi sản phẩm |
+| `sales` | Giỏ hàng, đặt đơn, tính voucher khi đặt hàng |
+| `billing` | Hóa đơn, thu COD, hoàn tiền thủ công qua `BillingService` |
+| `common` | Audit dùng bởi các Service đã tách |
 
-## Ví dụ luồng xử lý
+Các phần còn dùng SQL trực tiếp và cần tách dần khi phát triển tiếp: `auth`, `security`, `administration`, `customer`, `management`, `purchasing`, `BankTransferService`, `PaymentEvents`, `ProductMediaController`.
+Không coi toàn bộ backend đã hoàn tất tách Repository. Không tạo lớp trung gian chỉ để đổi tên SQL thành nghiệp vụ.
 
-### Xem danh sách đơn
+## Đọc một chức năng
 
-`GET /api/v1/staff/orders` → `SalesController.all()` → `OrderService.listStaff()` → `OrderRepository.listStaff()` → PostgreSQL.
+- Xem catalog: `CatalogController.products` → `CatalogService.products` → `CatalogRepository.products`.
+- Lãi sản phẩm: `ProductFinanceController.products` → `ProductFinanceService.products` → `ProductFinanceRepository.products`.
+- Xác nhận đơn: `SalesController.transition` → `OrderService.transition` → các Repository đơn, thanh toán, tồn kho.
+- Xem hóa đơn: `BillingController.staffInvoice` → `BillingService.invoice` → `OrderRepository` và `BillingRepository`.
 
-Controller không chứa SQL và không gọi Repository trực tiếp. Điều kiện lọc SQL và phân trang được xử lý trong Repository; dữ liệu trả về giữ cấu trúc API hiện tại.
+`BankTransferConfig` là cấu hình ngân hàng dùng chung cho checkout và thanh toán, bao gồm chuẩn hóa khoảng trắng và điều kiện bật chuyển khoản.
+Ứng dụng hiện dùng JDBC với `Map`/projection, không dùng JPA. Các record trong package `domain` cũ không có nơi sử dụng đã được bỏ cùng hàm `Db.entity` không có caller. Đối chiếu bảng/cột bằng snapshot SQL và migration thực tế.
 
-### Xác nhận đơn
+## Migration và vận hành
 
-`SalesController.transition()` gọi `OrderService.transition()`. Service kiểm tra quyền và trạng thái, xác nhận khoản chuyển tiền, kiểm tra voucher, yêu cầu Repository khóa tồn kho và lưu giá vốn, sau đó đổi trạng thái đơn và phát hành hóa đơn.
+Spring quét `infrastructure/schema` từ package gốc `vn.drinkstore`. Tên bean không đổi khi chuyển package, nên các quan hệ `@DependsOn` được giữ nguyên.
+Migration có thể được database cũ cần đến dù snapshot mới đã chứa thay đổi đó; không xóa chỉ vì thấy SQL đã tồn tại trong snapshot. Không đổi mã phiên bản hoặc thứ tự nâng cấp như một thao tác dọn code.
 
-`@Transactional` nằm tại Service để tất cả các lời gọi Repository tham gia cùng một giao dịch. Không chuyển transaction xuống từng thao tác Repository. Khóa đơn, khóa thanh toán, thứ tự khóa sản phẩm và trigger cập nhật tồn kho được giữ nguyên.
-
-### Xem hóa đơn
-
-`BillingController.staffInvoice()` → `BillingService.invoice()` → `OrderRepository` và `BillingRepository`.
-
-Service giữ các điều kiện: đơn phải hoàn thành, hóa đơn phải đã thanh toán và có giao dịch thành công khi xem từ trang quản lý. Repository chỉ thực hiện truy vấn. Tiền giảm giá, phí vận chuyển và tổng thanh toán lấy từ bản ghi hóa đơn đã lập.
-
-## Phạm vi còn lại
-
-Các phân hệ sau chưa hoàn tất tách Repository trong đợt này:
-
-- Catalog và quản lý sản phẩm, danh mục, nhà cung cấp, chiến dịch khuyến mãi.
-- Nhập hàng và trả nhà cung cấp.
-- Tài khoản, hồ sơ khách hàng và xác thực/phân quyền.
-- Báo cáo, QR chuyển khoản và thông báo/sự kiện thanh toán.
-
-`PromotionService` đã tách phần tính voucher phục vụ đặt hàng; màn hình quản lý chiến dịch trong `ManagementService` vẫn thuộc phần chuyển đổi tiếp theo. Các lớp `*Schema` là tác vụ khởi tạo/migration, cần giữ riêng với luồng xử lý yêu cầu.
-
-## Kiểm thử
-
-Chạy tại `backend/`:
-
-```powershell
-.\mvnw.cmd test
-```
-
-Các kiểm thử bổ sung:
-
-- `ThreeLayerArchitectureTest`: kiểm tra Controller/Service đã chuyển không chứa SQL hay phụ thuộc JDBC; Controller không gọi Repository; Repository không phụ thuộc Service/Controller; các phương thức ghi vẫn giữ transaction ở Service.
-- `OrderServiceTest`: quyền xem chi tiết và giá vốn, tính lặp an toàn của checkout, chặn xác nhận khi số tiền chuyển khoản không khớp.
-- `BillingInvoiceTest`: kiểm tra quyền xem và số tiền hóa đơn thông qua Repository giả lập.
-- `BillingPaymentTest`: thứ tự khóa đơn trước thanh toán, điều kiện thu COD, chống thu lặp và số tiền hoàn.
-
-Kiểm thử tích hợp cần PostgreSQL riêng và biến `BACKEND_TEST_DB_URL`, `BACKEND_TEST_DB_USER`, `BACKEND_TEST_DB_PASSWORD`; xem hướng dẫn trong README backend. Các ca tích hợp chạy qua Spring và Repository thật, bao gồm trigger tồn kho và rollback giao dịch. Không dùng database đang vận hành để chạy kiểm thử.
-
-Không thay đổi endpoint, cấu trúc JSON, giao diện hoặc schema database trong đợt tách lớp này. Đây là thay đổi mã nguồn; container API đang chạy chỉ nhận phiên bản mới sau khi được build và khởi động lại.
+Không đổi endpoint, JSON hoặc schema database trong lần sắp xếp này. Build lại API để chạy mã mới; xem [README](../README.md) về môi trường, database và ảnh.

@@ -1,0 +1,9 @@
+/* Storefront styles: edit the file matching the part of the page you want to change. */
+@import './tokens.css';
+@import './layout.css';
+@import './hero.css';
+@import './home.css';
+@import './product-cards.css';
+@import './product-detail.css';
+@import './catalog.css';
+@import './shopping.css';

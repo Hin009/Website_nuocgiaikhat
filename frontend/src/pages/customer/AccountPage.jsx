@@ -1,8 +1,9 @@
-import ChangePasswordForm from '@/components/common/ChangePasswordForm';
+import ChangePasswordDialog from '@/components/common/ChangePasswordDialog';
 import { useState } from 'react';
 import EmailChangeDialog from '@/components/common/EmailChangeDialog';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { UserRound, ShoppingBag, LogOut, LayoutDashboard } from 'lucide-react';
+import { UserRound, ShoppingBag, LogOut, LayoutDashboard, KeyRound } from 'lucide-react';
+import { Dialog, DialogTrigger } from '@/components/ui/dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { Breadcrumb, PageHeading, Field } from '@/components/common/Shared';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,7 @@ export default function AccountLayout() {
 export function ProfilePage({ management = false }) {
   const { user, setUser } = useAuth();
   const [changingEmail, setChangingEmail] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const {
     register,
     handleSubmit,
@@ -148,7 +150,28 @@ export function ProfilePage({ management = false }) {
           {action.isPending ? 'Đang lưu…' : 'Lưu thông tin'}
         </Button>
       </form>
-      <ChangePasswordForm management={management} />
+      <section className="profile-security">
+        <span className="profile-security-icon">
+          <KeyRound size={21} />
+        </span>
+        <div>
+          <h3>Bảo mật tài khoản</h3>
+          <p>Thay đổi mật khẩu để bảo vệ tài khoản của bạn.</p>
+        </div>
+        <Dialog open={changingPassword} onOpenChange={setChangingPassword}>
+          <DialogTrigger asChild>
+            <Button type="button" variant="outline">
+              Đổi mật khẩu
+            </Button>
+          </DialogTrigger>
+          {changingPassword && (
+            <ChangePasswordDialog
+              management={management}
+              onClose={() => setChangingPassword(false)}
+            />
+          )}
+        </Dialog>
+      </section>
       {changingEmail && (
         <EmailChangeDialog
           onClose={() => setChangingEmail(false)}

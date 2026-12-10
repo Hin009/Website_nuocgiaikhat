@@ -21,7 +21,7 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import { Brand } from './CustomerLayout';
+import { Brand } from '@/components/customer/layout/Brand';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOrders } from '@/hooks/useData';
 import { Dialog, DialogContent } from '@/components/ui/dialog';

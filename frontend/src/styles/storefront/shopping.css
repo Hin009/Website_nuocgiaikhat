@@ -1,0 +1,30 @@
+/* Cart, checkout and account surfaces inherit the storefront palette. */
+.customer-storefront .cart-art {
+  width: 86px;
+  height: 94px;
+  flex-shrink: 0;
+  background: #f5f1e6;
+}
+.customer-storefront .cart-art .drink-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.customer-storefront .order-summary,
+.customer-storefront .checkout-coupon {
+  background: white;
+  border: 1px solid var(--store-line);
+  border-radius: 18px;
+}
+.customer-storefront .cart-item,
+.customer-storefront .form-card {
+  background: white;
+  border-radius: 15px;
+}
+.customer-storefront .checkout-payment-method.field {
+  gap: 8px;
+}
+.customer-storefront .checkout-payment-note {
+  margin: 12px 0 0;
+  line-height: 1.8;
+}

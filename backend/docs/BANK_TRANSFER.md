@@ -23,20 +23,3 @@ Sau khi thay cấu hình, chạy `docker compose up -d --build api` tại `backe
 - `GET /api/v1/payments/notifications` và `GET /api/v1/payments/events`: thông báo cho người quản lý có quyền `ORDER_UPDATE`.
 
 Migration `20261120_bank_transfer_confirmation.sql` tự bổ sung cột xác nhận trên database hiện tại. Giữ nguyên volume và lịch sử thanh toán đã có, không nạp lại SQL khởi tạo lên database đang sử dụng.
-
-## Kiểm thử
-
-Backend: cấu hình PostgreSQL riêng có tên chứa `backend_test`, dùng các biến `BACKEND_TEST_DB_URL`, `BACKEND_TEST_DB_USER`, `BACKEND_TEST_DB_PASSWORD`, rồi chạy:
-
-```powershell
-.\mvnw.cmd '-Dtest=BackendIntegrationTest#bankTransfer*+freeShipping*+saleConfirmation*+codRequires*' test
-```
-
-Frontend:
-
-```powershell
-npm.cmd run lint
-npm.cmd test
-npm.cmd run build
-npx.cmd playwright test --config playwright.business.config.js checkout-browser.spec.js bank-transfer-browser.spec.js order-confirmation-browser.spec.js
-```

@@ -1,0 +1,143 @@
+/* Shared palette, typography and controls. Scoped to the customer website. */
+.customer-storefront {
+  --store-surface: #fffbf5;
+  --store-ink: #223c30;
+  --store-muted: #74796d;
+  --store-line: #ece5d9;
+  --store-green: #234d3b;
+  --store-orange: #bd481f;
+  --store-gold: #f5c566;
+  --font-size-body: 14px;
+  --font-size-caption: 12px;
+  --primary: var(--store-orange);
+  --green: var(--store-green);
+  --ink: var(--store-ink);
+  --border: var(--store-line);
+  --foreground: var(--store-ink);
+  background: var(--store-surface);
+  color: var(--store-ink);
+  font-size: 14px;
+  min-height: 100vh;
+}
+.customer-storefront .container {
+  max-width: 1320px;
+  width: calc(100% - 80px);
+}
+.customer-storefront p {
+  color: var(--store-muted);
+}
+.customer-storefront .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--store-orange);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 1.6px;
+}
+.customer-storefront .btn {
+  border-radius: 50px;
+  min-height: 46px;
+  padding: 12px 23px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.customer-storefront .btn-primary {
+  background: var(--store-orange);
+  border-color: var(--store-orange);
+  color: #fff;
+}
+.customer-storefront .btn-primary:hover {
+  background: #a83b17;
+}
+.customer-storefront .btn-outline {
+  border-color: var(--store-line);
+  background: white;
+  color: var(--store-ink);
+}
+.customer-storefront .text-link {
+  color: var(--store-orange);
+  font-size: 13px;
+}
+.customer-storefront .section-heading {
+  align-items: end;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+.customer-storefront .section-heading h2 {
+  font-size: clamp(23px, 2.2vw, 28px);
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: -1.25px;
+  margin-top: 12px;
+}
+.customer-storefront .section-heading p {
+  font-size: 14px;
+  line-height: 1.8;
+  margin-top: 10px;
+}
+.customer-storefront .section-heading > .text-link {
+  border: 1px solid #d9b39b;
+  border-radius: 30px;
+  padding: 10px 18px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.customer-storefront .section-heading > .text-link:hover {
+  background: #faeee2;
+}
+.customer-storefront .breadcrumb {
+  padding-block: 22px;
+  font-size: 12px;
+  color: var(--store-muted);
+}
+.customer-storefront :is(a, button, input, select):focus-visible {
+  outline: 2px solid var(--store-orange);
+  outline-offset: 4px;
+}
+.customer-storefront :is(input, textarea, select) {
+  font-size: 14px;
+}
+.customer-storefront :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--store-orange);
+}
+@media (max-width: 1100px) {
+  .customer-storefront .container {
+    width: calc(100% - 48px);
+  }
+}
+@media (max-width: 767px) {
+  .customer-storefront .container {
+    width: calc(100% - 32px);
+  }
+  .customer-storefront .section-heading {
+    align-items: start;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+  .customer-storefront .section-heading h2 {
+    font-size: 23px;
+    letter-spacing: -0.8px;
+  }
+  .customer-storefront .section-heading p {
+    font-size: 13px;
+  }
+  .customer-storefront .section-heading > .text-link {
+    padding: 7px 13px;
+    font-size: 12px;
+  }
+  .customer-storefront .eyebrow {
+    font-size: 11px;
+    letter-spacing: 1.3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .customer-storefront *,
+  .customer-storefront *::before,
+  .customer-storefront *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

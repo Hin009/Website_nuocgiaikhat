@@ -25,11 +25,6 @@ public class Db {
         if (rows.isEmpty()) throw ApiException.missing();
         return rows.getFirst();
     }
-    public <T> T entity(Class<T> type,String sql,Object... args) {
-        var rows=jdbc.query(sql,new org.springframework.jdbc.core.DataClassRowMapper<>(type),args);
-        if(rows.isEmpty()) throw ApiException.missing();
-        return rows.getFirst();
-    }
     public long id(String sql, Object... args) { return ((Number)one(sql,args).get("id")).longValue(); }
     public long number(String sql, Object... args) { return jdbc.queryForObject(sql, Long.class, args); }
     public void audit(long account, String action, String target, long id) {

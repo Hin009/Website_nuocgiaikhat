@@ -1,0 +1,107 @@
+/* Nút bảo mật trên trang cá nhân và hộp thoại đổi mật khẩu. */
+.profile-security {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 24px;
+  margin-top: 28px;
+  border-top: 1px solid var(--border);
+}
+.profile-security-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  background: #f2f5eb;
+  color: #416449;
+  border-radius: 12px;
+}
+.profile-security > div {
+  flex: 1;
+}
+.profile-security h3 {
+  font-size: 15px;
+}
+.profile-security p {
+  font-size: 13px;
+  margin-top: 4px;
+  color: #737e71;
+}
+.password-change-dialog {
+  width: min(500px, calc(100% - 32px));
+  padding: 26px;
+  font-size: 14px;
+}
+.password-change-dialog .dialog-heading h2 {
+  font-size: 21px;
+}
+.password-change-dialog .dialog-heading p {
+  font-size: 13px;
+  line-height: 1.8;
+}
+.password-change-dialog .form-stack {
+  gap: 18px;
+}
+.password-change-dialog .field > label {
+  font-size: 13px;
+}
+.password-change-dialog input {
+  font-size: 14px;
+  min-height: 44px;
+}
+.password-change-dialog .password-input button {
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 7px;
+  color: #74866d;
+}
+.password-change-dialog .password-input button:hover {
+  color: #234d3b;
+  background: #f0f5ec;
+}
+.password-change-dialog .password-input button:focus-visible {
+  outline: 2px solid #56876c;
+  outline-offset: 1px;
+}
+.password-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+}
+.password-form-actions .btn {
+  min-height: 42px;
+  font-size: 13px;
+}
+.password-change-dialog.customer-dialog {
+  --primary: #bd481f;
+}
+.password-change-dialog.customer-dialog .btn {
+  border-radius: 30px;
+}
+.password-change-dialog.customer-dialog .btn-primary {
+  background: #bd481f;
+  color: white;
+}
+@media (max-width: 600px) {
+  .profile-security {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .profile-security > .btn {
+    margin-left: 58px;
+  }
+  .password-change-dialog {
+    padding: 22px;
+  }
+  .password-change-dialog .dialog-heading h2 {
+    font-size: 20px;
+  }
+}

@@ -1,0 +1,343 @@
+/* Thẻ sản phẩm dùng chung cho trang chủ và danh sách sản phẩm. */
+.customer-storefront .product-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 22px;
+}
+.customer-storefront .product-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #e5e6db;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 3px 12px #203d2905;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+.customer-storefront .product-card:hover,
+.customer-storefront .product-card:focus-within {
+  transform: translateY(-4px);
+  border-color: #b4c2a5;
+  box-shadow: 0 14px 32px #203d2912;
+}
+.customer-storefront .product-image,
+.customer-storefront .catalog-grid .product-image {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: calc(100% - 20px);
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1.08;
+  margin: 10px 10px 0;
+  padding: 14px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: #f5ecdf url('/images/storefront/product-studio.png') center / cover no-repeat;
+  isolation: isolate;
+}
+.customer-storefront .product-image .drink-art {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  max-height: none;
+  object-fit: contain;
+  object-position: center bottom;
+  padding: 0 4px 22px;
+  transform: none;
+  filter: drop-shadow(0 8px 5px #644c2a25);
+  transition: transform 0.3s ease;
+}
+.customer-storefront .product-card:hover .drink-art {
+  transform: translateY(-3px) scale(1.035);
+}
+.customer-storefront .product-tag {
+  top: 11px;
+  left: 11px;
+  z-index: 2;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 4px 9px;
+  border-radius: 7px;
+  color: #365738;
+  background: #fffffff0;
+  box-shadow: 0 2px 5px #1d3c2910;
+}
+.customer-storefront .product-tag.sale {
+  background: #bd481f;
+  color: white;
+}
+.customer-storefront .product-size {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 4px 9px;
+  border-radius: 20px;
+  background: #ffffffe6;
+  border: 1px solid #ffffffa0;
+  font-size: 11px;
+  font-weight: 500;
+  color: #54644e;
+}
+.customer-storefront .product-view {
+  top: 11px;
+  right: 11px;
+  bottom: auto;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #ffffffad;
+  background: #ffffffe6;
+  color: #37563d;
+  opacity: 0;
+  transform: translateY(4px);
+}
+.customer-storefront .product-card:hover .product-view,
+.customer-storefront .product-card:focus-within .product-view {
+  opacity: 1;
+  transform: none;
+}
+.customer-storefront .product-info,
+.customer-storefront .catalog-grid .product-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 17px 17px 16px;
+}
+.customer-storefront .product-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin-bottom: 9px;
+}
+.customer-storefront .product-meta > span:first-child {
+  color: #68735e;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.7px;
+}
+.customer-storefront .product-meta > .product-availability {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #6a815b;
+  font-size: 11px;
+  font-weight: 400;
+  margin: 0;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.customer-storefront .product-availability i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #7f9b64;
+}
+.customer-storefront .product-meta > .product-availability.unavailable {
+  color: #8e8e82;
+}
+.customer-storefront .product-availability.unavailable i {
+  background: #a7a99c;
+}
+.customer-storefront .product-name,
+.customer-storefront .catalog-grid .product-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+  min-height: 44px;
+  letter-spacing: -0.2px;
+  color: #263f32;
+}
+.customer-storefront .product-name:hover {
+  color: #ad431f;
+}
+.customer-storefront .product-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 3px;
+  border: 0;
+  margin-top: auto;
+  padding: 13px 0 14px;
+  min-height: 69px;
+}
+.customer-storefront .product-bottom > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.customer-storefront .product-bottom strong {
+  color: #bd481f;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  white-space: nowrap;
+}
+.customer-storefront .product-bottom del {
+  display: inline;
+  color: #93978a;
+  font-size: 11px;
+  margin: 0;
+  white-space: nowrap;
+}
+.customer-storefront .product-saving {
+  color: #7b846d;
+  font-size: 11px;
+}
+.customer-storefront .add-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 8px;
+  width: 100%;
+  height: 41px;
+  min-height: 41px;
+  padding: 0 12px;
+  border: 1px solid #294f3b;
+  border-radius: 11px;
+  background: #294f3b;
+  color: white;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.customer-storefront .add-button:hover {
+  background: #173b29;
+  border-color: #173b29;
+}
+.customer-storefront .add-button.in-cart {
+  background: #edf3e7;
+  border-color: #d7e3cb;
+  color: #365b36;
+}
+.customer-storefront .add-button.in-cart:hover {
+  background: #dfead4;
+}
+.customer-storefront .product-card.is-unavailable:hover {
+  transform: none;
+}
+.customer-storefront .product-card.is-unavailable .add-button {
+  background: #eeefe8;
+  border-color: #e0e3d8;
+  color: #8d9381;
+}
+.customer-storefront .out-stock {
+  z-index: 3;
+  background: #ffffffed;
+  border: 1px solid #e0e3d7;
+  border-radius: 30px;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+@media (max-width: 1000px) {
+  .customer-storefront .product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
+@media (max-width: 767px) {
+  .customer-storefront .product-image .drink-art {
+    padding: 0 2px 12px;
+  }
+  .customer-storefront .product-grid,
+  .customer-storefront .catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .customer-storefront .product-card {
+    border-radius: 16px;
+  }
+  .customer-storefront .product-image,
+  .customer-storefront .catalog-grid .product-image {
+    width: calc(100% - 16px);
+    margin: 8px 8px 0;
+    padding: 10px;
+    aspect-ratio: 1;
+    border-radius: 11px;
+  }
+  .customer-storefront .product-info,
+  .customer-storefront .catalog-grid .product-info {
+    padding: 13px 11px 11px;
+  }
+  .customer-storefront .product-meta {
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .customer-storefront .product-meta > span:first-child {
+    font-size: 11px;
+    letter-spacing: 0.3px;
+  }
+  .customer-storefront .product-meta > .product-availability {
+    font-size: 11px;
+  }
+  .customer-storefront .product-name,
+  .customer-storefront .catalog-grid .product-name {
+    font-size: 13px;
+    min-height: 41px;
+  }
+  .customer-storefront .product-bottom {
+    padding: 10px 0 12px;
+    min-height: 63px;
+  }
+  .customer-storefront .product-bottom strong {
+    font-size: 17px;
+  }
+  .customer-storefront .product-saving {
+    font-size: 11px;
+  }
+  .customer-storefront .product-tag {
+    top: 8px;
+    left: 8px;
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+  .customer-storefront .product-size {
+    right: 7px;
+    bottom: 7px;
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+  .customer-storefront .product-view {
+    display: none;
+  }
+  .customer-storefront .add-button {
+    font-size: 12px;
+    padding-inline: 8px;
+    gap: 6px;
+    height: 40px;
+    min-height: 40px;
+  }
+}
+@media (max-width: 360px) {
+  .customer-storefront .product-info,
+  .customer-storefront .catalog-grid .product-info {
+    padding-inline: 9px;
+  }
+  .customer-storefront .product-bottom strong {
+    font-size: 16px;
+  }
+  .customer-storefront .product-meta > .product-availability {
+    display: none;
+  }
+  .customer-storefront .add-button {
+    font-size: 11px;
+    gap: 5px;
+  }
+}

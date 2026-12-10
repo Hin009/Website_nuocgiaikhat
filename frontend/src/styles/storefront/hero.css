@@ -1,0 +1,116 @@
+/* Banner ảnh duy nhất trên trang chủ. */
+.customer-storefront .home-hero {
+  position: relative;
+  isolation: isolate;
+  min-height: 450px;
+  display: flex;
+  align-items: center;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #102b1b;
+}
+.customer-storefront .home-hero-photo {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.customer-storefront .home-hero-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 52%;
+}
+.customer-storefront .home-hero-photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0c2417ed, #0c2417c4 30%, #0c241735 60%, transparent 80%);
+}
+.customer-storefront .home-hero-copy {
+  width: 54%;
+  padding: 52px 46px;
+  color: #fffcf2;
+}
+.customer-storefront .home-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid #e5c89950;
+  border-radius: 30px;
+  background: #ffffff0b;
+  color: #f3dab1;
+  font-size: 11px;
+  letter-spacing: 1px;
+  font-weight: 600;
+}
+.customer-storefront .home-hero-eyebrow > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #f2bf69;
+}
+.customer-storefront .home-hero h1 {
+  font-size: clamp(30px, 3vw, 40px);
+  line-height: 1.35;
+  letter-spacing: -1.2px;
+  margin-top: 20px;
+  font-weight: 700;
+}
+.customer-storefront .home-hero h1 em {
+  color: #f5c566;
+  font-style: normal;
+}
+.customer-storefront .home-hero p {
+  color: #e2e5d7;
+  font-size: 14px;
+  line-height: 1.85;
+  max-width: 390px;
+  margin: 20px 0 26px;
+}
+.customer-storefront .home-hero .btn {
+  gap: 14px;
+}
+@media (max-width: 1000px) {
+  .customer-storefront .home-hero-copy {
+    width: 64%;
+    padding: 40px 30px;
+  }
+}
+@media (max-width: 767px) {
+  .customer-storefront .home-hero {
+    min-height: 500px;
+    align-items: flex-start;
+    border-radius: 18px;
+  }
+  .customer-storefront .home-hero-copy {
+    width: 100%;
+    padding: 32px 24px;
+  }
+  .customer-storefront .home-hero h1 {
+    font-size: 30px;
+    letter-spacing: -0.9px;
+  }
+  .customer-storefront .home-hero-eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.8px;
+  }
+  .customer-storefront .home-hero p {
+    font-size: 13px;
+    max-width: 330px;
+  }
+  .customer-storefront .home-hero-photo img {
+    object-position: 66% center;
+  }
+  .customer-storefront .home-hero-photo::after {
+    background: linear-gradient(180deg, #0c2417ed, #0c2417bc 44%, #0c241730 90%);
+  }
+}
+@media (max-width: 360px) {
+  .customer-storefront .home-hero-copy {
+    padding-inline: 20px;
+  }
+  .customer-storefront .home-hero h1 {
+    font-size: 27px;
+  }
+}

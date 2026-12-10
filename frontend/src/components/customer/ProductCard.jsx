@@ -1,6 +1,6 @@
 import { canPurchase } from '@/utils/inventory';
 import { Link } from 'react-router-dom';
-import { Plus, Check, ArrowUpRight } from 'lucide-react';
+import { ShoppingCart, ArrowUpRight } from 'lucide-react';
 import { DrinkArt } from './DrinkArt';
 import { useCart } from '@/contexts/CartContext';
 import { money } from '@/utils/format';
@@ -14,7 +14,6 @@ export function ProductCard({ product }) {
       <Link
         to={'/products/' + product.id}
         className="product-image"
-        style={{ '--product-tint': product.accent }}
         aria-label={'Xem ' + product.name}
       >
         {sale ? (
@@ -25,6 +24,7 @@ export function ProductCard({ product }) {
           product.tag && <span className="product-tag">{product.tag}</span>
         )}
         <DrinkArt product={product} />
+        {product.volume && <span className="product-size">{product.volume}</span>}
         <span className="product-view">
           <ArrowUpRight size={18} />
         </span>
@@ -33,30 +33,37 @@ export function ProductCard({ product }) {
       <div className="product-info">
         <div className="product-meta">
           <span>{product.brand}</span>
-          <span>{product.volume}</span>
+          <span className={'product-availability' + (unavailable ? ' unavailable' : '')}>
+            <i aria-hidden="true" />
+            {unavailable ? 'Hết hàng' : 'Còn hàng'}
+          </span>
         </div>
         <Link to={'/products/' + product.id} className="product-name">
           {product.name}
         </Link>
-        <span className={'product-availability' + (unavailable ? ' unavailable' : '')}>
-          <i aria-hidden="true" />
-          {unavailable ? 'Tạm hết hàng' : 'Có sẵn để đặt hàng'}
-        </span>
         <div className="product-bottom">
           <div>
             <strong>{money(product.price)}</strong>
             {sale && <del>{money(product.originalPrice)}</del>}
           </div>
-          <button
-            className={'add-button ' + (inCart ? 'in-cart' : '')}
-            disabled={unavailable}
-            onClick={() => add(product)}
-            aria-label={'Thêm ' + product.name + ' vào giỏ'}
-          >
-            {inCart ? <Check size={19} /> : <Plus size={20} />}
-            <span className="add-button-label">Thêm</span>
-          </button>
+          {sale && (
+            <small className="product-saving">
+              Tiết kiệm {money(product.originalPrice - product.price)}
+            </small>
+          )}
         </div>
+        <button
+          type="button"
+          className={'add-button ' + (inCart ? 'in-cart' : '')}
+          disabled={unavailable}
+          onClick={() => add(product)}
+          aria-label={'Thêm ' + product.name + ' vào giỏ'}
+        >
+          <ShoppingCart size={17} />
+          <span className="add-button-label">
+            {unavailable ? 'Tạm hết hàng' : inCart ? 'Thêm nữa' : 'Thêm vào giỏ'}
+          </span>
+        </button>
       </div>
     </article>
   );
