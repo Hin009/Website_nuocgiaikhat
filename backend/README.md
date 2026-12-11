@@ -62,7 +62,9 @@ File chạy được tạo tại `target/drink-store-api-0.1.0.jar`. `target/` l
 
 ## Database và migration
 
-`database/beverage_store_13UC_HOAN_CHINH.sql` là snapshot PostgreSQL ngày 23/11/2026, gồm 57 bảng, 1.317 dòng dữ liệu và 44 bộ đếm ID tại thời điểm xuất. Đây là dữ liệu riêng, gồm khách hàng, hash mật khẩu và phiên xác thực; không đưa snapshot lên kho công khai.
+[`database/beverage_store_13UC_HOAN_CHINH.sql`](database/beverage_store_13UC_HOAN_CHINH.sql) là file database hoàn chỉnh duy nhất, xuất từ PostgreSQL đang chạy ngày 11/12/2026 sau migration. File gồm 58 bảng cùng dữ liệu, hàm, view, bộ đếm ID, khóa, chỉ mục và 17 trigger nghiệp vụ. Đầu file có bản đồ tìm theo chức năng; mỗi INSERT ghi rõ tên cột. Đây là dữ liệu riêng, gồm khách hàng, hash mật khẩu và phiên xác thực; không đưa snapshot lên kho công khai.
+
+Khôi phục vào database trống bằng `psql -X -v ON_ERROR_STOP=1 -U <user> -d <database> -f database/beverage_store_13UC_HOAN_CHINH.sql` hoặc Docker init. File có lệnh riêng của psql, không chạy trực tiếp toàn bộ bằng Query Tool của pgAdmin. Dữ liệu lịch sử được giữ theo nguồn xuất; khôi phục thành công không thay thế đối soát nghiệp vụ.
 
 Compose chỉ tự nạp snapshot khi volume database còn trống. Không nạp lại SQL khởi tạo hoặc xóa volume để cập nhật code.
 Với database đã có, các bean `*Schema` trong `infrastructure/schema` thực hiện nâng cấp khi ứng dụng khởi động. Giữ nguyên tên bean, `@DependsOn`, mã phiên bản, khóa advisory và SQL khi di chuyển mã nguồn. Các file SQL được một số bean đọc nằm tại `src/main/resources/db/migrations`.

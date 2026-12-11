@@ -1,14 +1,45 @@
--- Complete PostgreSQL schema and data exported from Docker on 20261123-121715 (Asia/Bangkok).
--- PRIVATE SNAPSHOT: includes account hashes, customer data and authentication history.
--- Restore into an EMPTY database only.
--- Product image FILES live in the separate product_images Docker volume.
+-- ============================================================================
+-- WATERBUS - DATABASE HOÀN CHỈNH: CẤU TRÚC VÀ DỮ LIỆU
+-- ============================================================================
+-- Xuất từ PostgreSQL Docker ngày 11/12/2026 (Asia/Bangkok), sau migration.
+-- Một file duy nhất: bảng, dữ liệu, bộ đếm ID, khóa, chỉ mục, hàm, trigger, view.
+-- Chỉ khôi phục vào DATABASE TRỐNG bằng psql hoặc Docker init.
+-- Có lệnh riêng của psql (\restrict/\unrestrict); không chạy bằng Query Tool
+-- của pgAdmin như một tập hợp SELECT thông thường.
+-- Dữ liệu riêng gồm thông tin khách hàng và hash xác thực.
+-- Ảnh sản phẩm là file riêng trong volume product_images, SQL lưu đường dẫn.
+--
+-- TÌM NHANH TRONG FILE (Ctrl + F):
+--   CREATE TABLE public.tai_khoan          : tài khoản
+--   CREATE TABLE public.vai_tro           : vai trò và phân quyền
+--   CREATE TABLE public.san_pham          : sản phẩm
+--   CREATE TABLE public.quy_cach_san_pham  : giá và quy đổi lon/lốc/thùng
+--   CREATE TABLE public.so_luong_san_pham  : tồn hiện tại
+--   CREATE TABLE public.don_hang          : đơn bán hàng
+--   CREATE TABLE public.chi_tiet_don_hang  : dòng sản phẩm của đơn
+--   CREATE TABLE public.lan_nhap_hang     : phiếu nhập
+--   CREATE TABLE public.chi_tiet_lan_nhap  : thực nhận và hàng lỗi
+--   CREATE TABLE public.cong_no_ncc       : công nợ nhà cung cấp
+--   CREATE TABLE public.thanh_toan        : tiền thu
+--   CREATE TABLE public.hoa_don           : hóa đơn
+--   CREATE TABLE public.khuyen_mai        : khuyến mãi
+--   fn_order_inventory                   : xác nhận đơn trừ tồn, hủy hoàn tồn
+--   fn_receive_inventory                 : nhận hàng cộng tồn và tính giá vốn
+--   INSERT INTO public.<tên_bảng>         : dữ liệu của bảng đó, có tên cột rõ ràng
+--
+-- Dữ liệu giữ theo nguồn xuất, kể cả lịch sử cổng thanh toán cũ.
+-- Không tự sửa công nợ, giá vốn hoặc ghi hoàn tiền khi chưa có chứng từ.
+-- Xuất/khôi phục thành công không có nghĩa mọi dữ liệu nghiệp vụ đều đúng.
+--
+-- PHẦN 1. CẤU TRÚC BẢNG, HÀM VÀ VIEW
+-- ============================================================================
 
 BEGIN;
 --
 -- PostgreSQL database dump
 --
 
-\restrict XzXhAc0drKeNPvS9yVjOdgF5JiLoFGPcy4aEDZcvdLw3Y0uSfXkMb1MMoY8Vqeq
+\restrict 3niyHDYLMVhzkyVzyIHxXgRFYIMFntu1pgIEjUZ4ZK9OSMSATd5iKib6EgiP6O6
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -410,6 +441,23 @@ CREATE FUNCTION public.fn_weighted_receipt_cost(old_qty bigint, old_cost numeric
     LANGUAGE sql IMMUTABLE STRICT
     AS $$
  SELECT round((old_qty*old_cost+incoming_value)/nullif(old_qty+incoming_units,0),2)
+$$;
+
+
+--
+-- Name: gia_ban_khuyen_mai(bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gia_ban_khuyen_mai(p_quy_cach_id bigint) RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT least(q.gia_ban,coalesce((
+    SELECT min(g.gia_khuyen_mai) FROM gia_khuyen_mai_san_pham g
+    JOIN khuyen_mai p ON p.id=g.khuyen_mai_id
+    WHERE g.quy_cach_id=q.id AND p.loai_chuong_trinh='PRODUCT_PRICE'
+      AND p.deleted_at IS NULL AND p.trang_thai='ACTIVE'
+      AND now() BETWEEN p.bat_dau AND p.ket_thuc
+  ),q.gia_ban)) FROM quy_cach_san_pham q WHERE q.id=p_quy_cach_id
 $$;
 
 
@@ -1001,6 +1049,18 @@ CREATE TABLE public.email_change_challenge (
 
 
 --
+-- Name: gia_khuyen_mai_san_pham; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gia_khuyen_mai_san_pham (
+    khuyen_mai_id bigint NOT NULL,
+    quy_cach_id bigint NOT NULL,
+    gia_khuyen_mai numeric(18,2) NOT NULL,
+    CONSTRAINT gia_khuyen_mai_san_pham_gia_khuyen_mai_check CHECK ((gia_khuyen_mai > (0)::numeric))
+);
+
+
+--
 -- Name: giay_to_ncc; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1196,6 +1256,8 @@ CREATE TABLE public.khuyen_mai (
     gioi_han_moi_khach integer,
     pham_vi_ap_dung character varying(20) DEFAULT 'ALL'::character varying NOT NULL,
     trang_thai character varying(20) DEFAULT 'ACTIVE'::character varying NOT NULL,
+    loai_chuong_trinh character varying(20) DEFAULT 'LEGACY'::character varying NOT NULL,
+    deleted_at timestamp with time zone,
     CONSTRAINT khuyen_mai_check CHECK ((ket_thuc > bat_dau)),
     CONSTRAINT khuyen_mai_check1 CHECK ((((loai_giam)::text <> 'PERCENT'::text) OR (gia_tri_giam <= (100)::numeric))),
     CONSTRAINT khuyen_mai_don_toi_thieu_check CHECK ((don_toi_thieu >= (0)::numeric)),
@@ -1203,6 +1265,7 @@ CREATE TABLE public.khuyen_mai (
     CONSTRAINT khuyen_mai_giam_toi_da_check CHECK ((giam_toi_da >= (0)::numeric)),
     CONSTRAINT khuyen_mai_gioi_han_moi_khach_check CHECK ((gioi_han_moi_khach >= 0)),
     CONSTRAINT khuyen_mai_gioi_han_su_dung_check CHECK ((gioi_han_su_dung >= 0)),
+    CONSTRAINT khuyen_mai_loai_chuong_trinh_check CHECK (((loai_chuong_trinh)::text = ANY ((ARRAY['LEGACY'::character varying, 'PRODUCT_PRICE'::character varying, 'ORDER_THRESHOLD'::character varying, 'VOUCHER'::character varying])::text[]))),
     CONSTRAINT khuyen_mai_loai_giam_check CHECK (((loai_giam)::text = ANY ((ARRAY['PERCENT'::character varying, 'FIXED'::character varying])::text[]))),
     CONSTRAINT khuyen_mai_pham_vi_ap_dung_check CHECK (((pham_vi_ap_dung)::text = ANY ((ARRAY['ALL'::character varying, 'PRODUCT'::character varying, 'CATEGORY'::character varying, 'BRAND'::character varying])::text[]))),
     CONSTRAINT khuyen_mai_trang_thai_check CHECK (((trang_thai)::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[])))
@@ -2182,11 +2245,15 @@ ALTER TABLE public.vnpay_payment ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTIT
 );
 
 
+-- ============================================================================
+-- PHẦN 2. DỮ LIỆU - MỖI INSERT CÓ DANH SÁCH TÊN CỘT
+-- ============================================================================
+
 --
 -- Data for Name: backend_schema_migration; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.backend_schema_migration VALUES
+INSERT INTO public.backend_schema_migration (version, applied_at) VALUES
 	('20261104_supplier_returns_cost', '2026-11-04 12:00:57.363459+07'),
 	('20261104_receiving_disposition', '2026-11-04 12:30:49.926829+07'),
 	('20261104_remove_warehouse_returns', '2026-11-04 14:26:44.024912+07'),
@@ -2206,14 +2273,16 @@ INSERT INTO public.backend_schema_migration VALUES
 	('20261117_email_change_otp', '2026-11-17 14:21:41.863289+07'),
 	('20261117_checkout_support', '2026-11-18 13:15:29.37409+07'),
 	('20261118_vnpay_sandbox', '2026-11-18 13:15:31.653584+07'),
-	('20261120_bank_transfer_confirmation', '2026-11-20 14:04:55.236616+07');
+	('20261120_bank_transfer_confirmation', '2026-11-20 14:04:55.236616+07'),
+	('20261205_promotion_types', '2026-12-09 09:36:40.946875+07'),
+	('20261205_promotion_deletion', '2026-12-09 09:36:45.286383+07');
 
 
 --
 -- Data for Name: bien_dong_so_luong; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.bien_dong_so_luong OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.bien_dong_so_luong (id, san_pham_id, loai, nguon_id, so_luong_thay_doi, so_luong_truoc, so_luong_sau, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(1, 27, 'DIEU_CHINH', 1, 30, 0, 30, '2026-11-03 16:15:54.103561+07'),
 	(2, 26, 'DIEU_CHINH', 2, 20, 0, 20, '2026-11-03 16:17:34.908471+07'),
 	(3, 27, 'BAN_ONLINE', 1, -10, 30, 20, '2026-11-03 16:38:23.783332+07'),
@@ -2263,7 +2332,8 @@ INSERT INTO public.bien_dong_so_luong OVERRIDING SYSTEM VALUE VALUES
 	(74, 6, 'NHAP_HANG', 53, 240, 0, 240, '2026-11-09 18:04:48.837272+07'),
 	(75, 5, 'NHAP_HANG', 52, 240, 0, 240, '2026-11-09 18:04:51.163336+07'),
 	(76, 4, 'NHAP_HANG', 51, 240, 0, 240, '2026-11-09 18:04:52.96706+07'),
-	(77, 7, 'NHAP_HANG', 54, 240, 0, 240, '2026-11-09 18:05:49.779241+07'),
+	(77, 7, 'NHAP_HANG', 54, 240, 0, 240, '2026-11-09 18:05:49.779241+07');
+INSERT INTO public.bien_dong_so_luong (id, san_pham_id, loai, nguon_id, so_luong_thay_doi, so_luong_truoc, so_luong_sau, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(78, 15, 'NHAP_HANG', 64, 240, 0, 240, '2026-11-09 18:07:50.765448+07'),
 	(79, 14, 'NHAP_HANG', 63, 240, 0, 240, '2026-11-09 18:07:52.821505+07'),
 	(80, 13, 'NHAP_HANG', 62, 240, 0, 240, '2026-11-09 18:07:54.779723+07'),
@@ -2281,14 +2351,17 @@ INSERT INTO public.bien_dong_so_luong OVERRIDING SYSTEM VALUE VALUES
 	(92, 26, 'BAN_ONLINE', 44, -5, 360, 355, '2026-11-10 12:19:38.434618+07'),
 	(93, 20, 'BAN_ONLINE', 53, -5, 290, 285, '2026-11-20 13:31:12.993849+07'),
 	(94, 20, 'BAN_ONLINE', 55, -5, 285, 280, '2026-11-20 13:48:46.919293+07'),
-	(95, 20, 'BAN_ONLINE', 56, -5, 280, 275, '2026-11-20 14:07:42.686179+07');
+	(95, 20, 'BAN_ONLINE', 56, -5, 280, 275, '2026-11-20 14:07:42.686179+07'),
+	(128, 27, 'BAN_ONLINE', 89, -4, 230, 226, '2026-12-01 13:53:31.089579+07'),
+	(129, 23, 'BAN_ONLINE', 90, -5, 240, 235, '2026-12-04 14:14:48.869995+07'),
+	(130, 23, 'HUY_DON', 90, 5, 235, 240, '2026-12-04 14:15:11.191906+07');
 
 
 --
 -- Data for Name: checkout_request; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.checkout_request VALUES
+INSERT INTO public.checkout_request (customer_id, request_key, fingerprint, order_id) VALUES
 	(6, '8c9c3134-bfd1-4845-b865-e500955b9c4d', 'Checkout[addressId=2, note=, paymentMethod=VNPAY, couponCode=null, packageIds=[6, 9], requestKey=8c9c3134-bfd1-4845-b865-e500955b9c4d]', 48),
 	(6, '916552c2-0fbf-4c26-a75e-9a1dfc3c0865', 'Checkout[addressId=2, note=, paymentMethod=VNPAY, couponCode=null, packageIds=[21], requestKey=916552c2-0fbf-4c26-a75e-9a1dfc3c0865]', 49),
 	(6, 'bc3c4a68-29ad-4270-9f7e-64ab2be747be', 'Checkout[addressId=2, note=giao đúng ngày, paymentMethod=VNPAY, couponCode=null, packageIds=[8], requestKey=bc3c4a68-29ad-4270-9f7e-64ab2be747be]', 50),
@@ -2297,46 +2370,50 @@ INSERT INTO public.checkout_request VALUES
 	(6, '5dd3f66e-446a-434a-b5b4-851b6773fd75', 'Checkout[addressId=2, note=, paymentMethod=VNPAY, couponCode=null, packageIds=[6], requestKey=5dd3f66e-446a-434a-b5b4-851b6773fd75]', 53),
 	(6, '59a1727f-69ce-43cd-bd94-9bc66ea90eb9', 'Checkout[addressId=2, note=, paymentMethod=VNPAY, couponCode=WATERBUS10, packageIds=[14], requestKey=59a1727f-69ce-43cd-bd94-9bc66ea90eb9]', 54),
 	(6, '50624680-b797-4d57-8b63-5c6193eb1261', 'Checkout[addressId=2, note=, paymentMethod=VNPAY, couponCode=WATERBUS10, packageIds=[6], requestKey=50624680-b797-4d57-8b63-5c6193eb1261]', 55),
-	(6, '629826aa-4910-485c-9544-0d139251000b', 'Checkout[addressId=2, note=, paymentMethod=BANK_TRANSFER, couponCode=WATERBUS10, packageIds=[6], requestKey=629826aa-4910-485c-9544-0d139251000b]', 56);
+	(6, '629826aa-4910-485c-9544-0d139251000b', 'Checkout[addressId=2, note=, paymentMethod=BANK_TRANSFER, couponCode=WATERBUS10, packageIds=[6], requestKey=629826aa-4910-485c-9544-0d139251000b]', 56),
+	(6, '5eb34c7b-3b28-48a7-bb7b-4831d7051812', 'Checkout[addressId=2, note=, paymentMethod=COD, couponCode=null, packageIds=[9], requestKey=5eb34c7b-3b28-48a7-bb7b-4831d7051812]', 89),
+	(6, '04995e97-30e9-4c51-9cef-07c12d0771d7', 'Checkout[addressId=2, note=, paymentMethod=COD, couponCode=null, packageIds=[25], requestKey=04995e97-30e9-4c51-9cef-07c12d0771d7]', 90);
 
 
 --
 -- Data for Name: chi_tiet_don_hang; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.chi_tiet_don_hang OVERRIDING SYSTEM VALUE VALUES
-	(1, 1, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 10, 1, 8000.00, 0.00, DEFAULT),
-	(2, 2, 6, 'Red Bull 250ml', 'Lon lẻ', 10, 1, 13000.00, 10000.00, DEFAULT),
-	(3, 3, 26, 'Pocari Sweat 350ml', 'Chai lẻ', 8, 1, 14000.00, 10000.00, DEFAULT),
-	(36, 36, 20, 'Vfresh nước cam 1 lít', 'Hộp lẻ', 5, 1, 31000.00, 24444.44, DEFAULT),
-	(37, 37, 20, 'Vfresh nước cam 1 lít', 'Hộp lẻ', 3, 1, 31000.00, 24444.44, DEFAULT),
-	(38, 38, 6, 'Red Bull 250ml', 'Lon lẻ', 10, 1, 19000.00, 15000.00, DEFAULT),
-	(39, 39, 25, 'Revive 500ml', 'Chai lẻ', 10, 1, 13500.00, 10416.67, DEFAULT),
-	(40, 40, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 10, 1, 12500.00, 10000.00, DEFAULT),
-	(41, 41, 6, 'Red Bull 250ml', 'Lon lẻ', 10, 1, 19000.00, 15000.00, DEFAULT),
-	(42, 42, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 1, 1, 12500.00, 10000.00, DEFAULT),
-	(43, 43, 29, 'Pepsi  320ml', 'Lon lẻ', 10, 1, 11500.00, 9166.67, DEFAULT),
-	(44, 44, 8, 'TH true MILK sữa có đường 180ml', 'Hộp lẻ', 5, 1, 13500.00, 10555.56, DEFAULT),
-	(45, 45, 25, 'Revive 500ml', 'Chai lẻ', 10, 1, 13500.00, 10416.67, DEFAULT),
-	(46, 46, 15, 'Aquafina 500ml', 'Chai lẻ', 5, 1, 6500.00, 5000.00, DEFAULT),
-	(47, 47, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 6, 1, 12500.00, 10000.00, DEFAULT),
-	(48, 48, 6, 'Red Bull 250ml', 'Lon lẻ', 1, 1, 19000.00, 15000.00, DEFAULT),
-	(49, 48, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 1, 1, 12500.00, 10000.00, DEFAULT),
-	(50, 49, 21, 'Sprite chanh 330ml', 'Lon lẻ', 10, 1, 11500.00, 9166.67, DEFAULT),
-	(51, 50, 8, 'TH true MILK sữa có đường 180ml', 'Hộp lẻ', 6, 1, 13500.00, 10555.56, DEFAULT),
-	(52, 51, 25, 'Revive 500ml', 'Chai lẻ', 5, 1, 13500.00, 10416.67, DEFAULT),
-	(53, 52, 7, 'Milo ca cao 180ml', 'Hộp lẻ', 4, 1, 12500.00, 10000.00, DEFAULT),
-	(54, 53, 6, 'Red Bull 250ml', 'Lon lẻ', 5, 1, 19000.00, 15000.00, DEFAULT),
-	(55, 54, 14, 'C2 trà xanh hương chanh 455ml', 'Chai lẻ', 5, 1, 12500.00, 10000.00, DEFAULT),
-	(56, 55, 6, 'Red Bull 250ml', 'Lon lẻ', 5, 1, 19000.00, 15000.00, DEFAULT),
-	(57, 56, 6, 'Red Bull 250ml', 'Lon lẻ', 5, 1, 19000.00, 15000.00, DEFAULT);
+INSERT INTO public.chi_tiet_don_hang (id, don_hang_id, quy_cach_id, ten_san_pham, ten_quy_cach, so_luong, he_so_quy_doi, don_gia, gia_von_don_vi) OVERRIDING SYSTEM VALUE VALUES
+	(1, 1, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 10, 1, 8000.00, 0.00),
+	(2, 2, 6, 'Red Bull 250ml', 'Lon lẻ', 10, 1, 13000.00, 10000.00),
+	(3, 3, 26, 'Pocari Sweat 350ml', 'Chai lẻ', 8, 1, 14000.00, 10000.00),
+	(36, 36, 20, 'Vfresh nước cam 1 lít', 'Hộp lẻ', 5, 1, 31000.00, 24444.44),
+	(37, 37, 20, 'Vfresh nước cam 1 lít', 'Hộp lẻ', 3, 1, 31000.00, 24444.44),
+	(38, 38, 6, 'Red Bull 250ml', 'Lon lẻ', 10, 1, 19000.00, 15000.00),
+	(39, 39, 25, 'Revive 500ml', 'Chai lẻ', 10, 1, 13500.00, 10416.67),
+	(40, 40, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 10, 1, 12500.00, 10000.00),
+	(41, 41, 6, 'Red Bull 250ml', 'Lon lẻ', 10, 1, 19000.00, 15000.00),
+	(42, 42, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 1, 1, 12500.00, 10000.00),
+	(43, 43, 29, 'Pepsi  320ml', 'Lon lẻ', 10, 1, 11500.00, 9166.67),
+	(44, 44, 8, 'TH true MILK sữa có đường 180ml', 'Hộp lẻ', 5, 1, 13500.00, 10555.56),
+	(45, 45, 25, 'Revive 500ml', 'Chai lẻ', 10, 1, 13500.00, 10416.67),
+	(46, 46, 15, 'Aquafina 500ml', 'Chai lẻ', 5, 1, 6500.00, 5000.00),
+	(47, 47, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 6, 1, 12500.00, 10000.00),
+	(48, 48, 6, 'Red Bull 250ml', 'Lon lẻ', 1, 1, 19000.00, 15000.00),
+	(49, 48, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 1, 1, 12500.00, 10000.00),
+	(50, 49, 21, 'Sprite chanh 330ml', 'Lon lẻ', 10, 1, 11500.00, 9166.67),
+	(51, 50, 8, 'TH true MILK sữa có đường 180ml', 'Hộp lẻ', 6, 1, 13500.00, 10555.56),
+	(52, 51, 25, 'Revive 500ml', 'Chai lẻ', 5, 1, 13500.00, 10416.67),
+	(53, 52, 7, 'Milo ca cao 180ml', 'Hộp lẻ', 4, 1, 12500.00, 10000.00),
+	(54, 53, 6, 'Red Bull 250ml', 'Lon lẻ', 5, 1, 19000.00, 15000.00),
+	(55, 54, 14, 'C2 trà xanh hương chanh 455ml', 'Chai lẻ', 5, 1, 12500.00, 10000.00),
+	(56, 55, 6, 'Red Bull 250ml', 'Lon lẻ', 5, 1, 19000.00, 15000.00),
+	(57, 56, 6, 'Red Bull 250ml', 'Lon lẻ', 5, 1, 19000.00, 15000.00),
+	(90, 89, 9, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 4, 1, 12500.00, 10000.00),
+	(91, 90, 25, 'Revive 500ml', 'Chai lẻ', 5, 1, 13500.00, 10416.67);
 
 
 --
 -- Data for Name: chi_tiet_don_ncc; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.chi_tiet_don_ncc OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.chi_tiet_don_ncc (id, don_ncc_id, quy_cach_id, so_luong_dat, he_so_quy_doi, gia_nhap_du_kien) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 17, 98, 1, 10000.00),
 	(2, 2, 17, 100, 1, 10000.00),
 	(3, 3, 7, 99, 1, 5000.00),
@@ -2390,26 +2467,28 @@ INSERT INTO public.chi_tiet_don_ncc OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: chi_tiet_hoa_don; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.chi_tiet_hoa_don OVERRIDING SYSTEM VALUE VALUES
-	(1, 1, 1, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 10, 8000.00, DEFAULT),
-	(2, 2, 2, 'Red Bull 250ml', 'Lon lẻ', 10, 13000.00, DEFAULT),
-	(3, 3, 3, 'Pocari Sweat 350ml', 'Chai lẻ', 8, 14000.00, DEFAULT),
-	(36, 36, 36, 'Vfresh nước cam 1 lít', 'Hộp lẻ', 5, 31000.00, DEFAULT),
-	(37, 37, 37, 'Vfresh nước cam 1 lít', 'Hộp lẻ', 3, 31000.00, DEFAULT),
-	(38, 38, 38, 'Red Bull 250ml', 'Lon lẻ', 10, 19000.00, DEFAULT),
-	(39, 39, 40, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 10, 12500.00, DEFAULT),
-	(40, 40, 41, 'Red Bull 250ml', 'Lon lẻ', 10, 19000.00, DEFAULT),
-	(41, 41, 44, 'TH true MILK sữa có đường 180ml', 'Hộp lẻ', 5, 13500.00, DEFAULT),
-	(42, 42, 54, 'Red Bull 250ml', 'Lon lẻ', 5, 19000.00, DEFAULT),
-	(43, 43, 56, 'Red Bull 250ml', 'Lon lẻ', 5, 19000.00, DEFAULT),
-	(44, 44, 57, 'Red Bull 250ml', 'Lon lẻ', 5, 19000.00, DEFAULT);
+INSERT INTO public.chi_tiet_hoa_don (id, hoa_don_id, chi_tiet_don_hang_id, ten_san_pham, ten_quy_cach, so_luong, don_gia) OVERRIDING SYSTEM VALUE VALUES
+	(1, 1, 1, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 10, 8000.00),
+	(2, 2, 2, 'Red Bull 250ml', 'Lon lẻ', 10, 13000.00),
+	(3, 3, 3, 'Pocari Sweat 350ml', 'Chai lẻ', 8, 14000.00),
+	(36, 36, 36, 'Vfresh nước cam 1 lít', 'Hộp lẻ', 5, 31000.00),
+	(37, 37, 37, 'Vfresh nước cam 1 lít', 'Hộp lẻ', 3, 31000.00),
+	(38, 38, 38, 'Red Bull 250ml', 'Lon lẻ', 10, 19000.00),
+	(39, 39, 40, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 10, 12500.00),
+	(40, 40, 41, 'Red Bull 250ml', 'Lon lẻ', 10, 19000.00),
+	(41, 41, 44, 'TH true MILK sữa có đường 180ml', 'Hộp lẻ', 5, 13500.00),
+	(42, 42, 54, 'Red Bull 250ml', 'Lon lẻ', 5, 19000.00),
+	(43, 43, 56, 'Red Bull 250ml', 'Lon lẻ', 5, 19000.00),
+	(44, 44, 57, 'Red Bull 250ml', 'Lon lẻ', 5, 19000.00),
+	(77, 77, 90, 'Vinamilk sữa có đường 180ml', 'Hộp lẻ', 4, 12500.00),
+	(78, 78, 91, 'Revive 500ml', 'Chai lẻ', 5, 13500.00);
 
 
 --
 -- Data for Name: chi_tiet_lan_nhap; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.chi_tiet_lan_nhap OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.chi_tiet_lan_nhap (id, lan_nhap_id, don_ncc_id, ct_don_ncc_id, so_luong_thuc_nhan, so_luong_loai, chenh_lech, gia_nhap_thuc_te, ly_do_loai, ngay_san_xuat, ngay_het_han) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 1, 1, 98, 0, 0, 10000.00, NULL, NULL, NULL),
 	(2, 2, 2, 2, 100, 0, 0, 10000.00, '', NULL, NULL),
 	(3, 3, 3, 3, 90, 9, 0, 5000.00, 'lỗi', NULL, NULL),
@@ -2457,7 +2536,7 @@ INSERT INTO public.chi_tiet_lan_nhap OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: cong_no_ncc; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.cong_no_ncc OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.cong_no_ncc (id, lan_nhap_id, so_tien_phai_tra, so_tien_con_no, han_thanh_toan, trang_thai) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 980000.00, 980000.00, NULL, 'CHUA_TRA'),
 	(2, 2, 950000.00, 950000.00, NULL, 'CHUA_TRA'),
 	(3, 3, 450000.00, 450000.00, NULL, 'CHUA_TRA'),
@@ -2511,7 +2590,7 @@ INSERT INTO public.cong_no_ncc OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: demo_bank_intent; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.demo_bank_intent VALUES
+INSERT INTO public.demo_bank_intent (id, payment_id, created_at, expires_at) VALUES
 	('25b4e112-cb27-438f-9497-b034f74eb4e2', 42, '2026-11-10 12:09:52.044457+07', '2026-11-10 12:39:52.044457+07'),
 	('d98dadc7-4c1b-4199-ad17-f7a30f44ed1b', 43, '2026-11-10 12:16:08.487221+07', '2026-11-10 12:46:08.487221+07'),
 	('a5ef59db-4662-45bd-b619-78459222e28f', 44, '2026-11-10 12:18:31.475525+07', '2026-11-10 12:48:31.475525+07'),
@@ -2522,7 +2601,7 @@ INSERT INTO public.demo_bank_intent VALUES
 -- Data for Name: demo_bank_transaction; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.demo_bank_transaction VALUES
+INSERT INTO public.demo_bank_transaction (id, customer_id, payment_id, amount, balance_after, provider, created_at) VALUES
 	('5101a529-77f2-4336-8eba-7728c50b60fe', 7, 42, 12500.00, 4987500.00, 'INTERNAL_MOCK', '2026-11-10 12:09:53.216609+07'),
 	('e79333e9-8227-4af3-832b-0b3f73c7064b', 6, 43, 92000.00, 4908000.00, 'INTERNAL_MOCK', '2026-11-10 12:17:06.918517+07'),
 	('183c555e-c9db-40bb-8a0c-d9a9a9938bac', 6, 44, 54000.00, 4854000.00, 'INTERNAL_MOCK', '2026-11-10 12:19:24.33572+07');
@@ -2532,7 +2611,7 @@ INSERT INTO public.demo_bank_transaction VALUES
 -- Data for Name: demo_bank_wallet; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.demo_bank_wallet VALUES
+INSERT INTO public.demo_bank_wallet (customer_id, balance, updated_at) VALUES
 	(7, 4987500.00, '2026-11-10 12:09:53.216609+07'),
 	(6, 4854000.00, '2026-11-10 12:19:24.33572+07');
 
@@ -2541,7 +2620,7 @@ INSERT INTO public.demo_bank_wallet VALUES
 -- Data for Name: dia_chi_giao_hang; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.dia_chi_giao_hang OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.dia_chi_giao_hang (id, khach_hang_id, ten_nguoi_nhan, so_dien_thoai, dia_chi, phuong_xa, quan_huyen, tinh_thanh, mac_dinh) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 'SonY', '0123456789', '24/1 Kha Vạn Cân', 'Phường Tam Thắng', NULL, 'Thành phố Hồ Chí Minh', true),
 	(2, 6, 'hưng Ngô', '0786566862', '335 Hậu Giang', 'Phường Bình Tây', NULL, 'Thành phố Hồ Chí Minh', true),
 	(3, 7, 'Kiểm thử Demo Bank', '0901234567', 'Địa chỉ thử nghiệm đồ án', 'Phường Ba Đình', NULL, 'Thành phố Hà Nội', true);
@@ -2551,28 +2630,28 @@ INSERT INTO public.dia_chi_giao_hang OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: dieu_chinh_so_luong; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.dieu_chinh_so_luong OVERRIDING SYSTEM VALUE VALUES
-	(1, 27, 9, 2, 0, 30, DEFAULT, 'nhập hàng', '2026-11-03 16:15:54.103561+07'),
-	(2, 26, 8, 2, 0, 20, DEFAULT, 'nhập hàng', '2026-11-03 16:17:34.908471+07'),
-	(3, 21, 17, 2, 193, 48, DEFAULT, 'Hư', '2026-11-04 12:59:11.791323+07'),
-	(4, 24, 20, 2, 120, 10, DEFAULT, 'Hư', '2026-11-15 14:08:01.077523+07'),
-	(5, 25, 7, 2, 90, 10, DEFAULT, 'Hư', '2026-11-15 14:08:09.629563+07'),
-	(6, 26, 8, 2, 140, 50, DEFAULT, 'Hư', '2026-11-04 14:38:17.917651+07'),
-	(39, 27, 9, 2, 20, 0, DEFAULT, 'HƯ', '2026-11-07 19:47:08.37355+07'),
-	(40, 26, 8, 2, 98, 0, DEFAULT, 'HƯ', '2026-11-07 19:47:15.778221+07'),
-	(41, 24, 20, 2, 130, 0, DEFAULT, 'HƯ', '2026-11-07 19:47:21.654046+07'),
-	(42, 22, 26, 2, 36, 0, DEFAULT, 'HƯ', '2026-11-07 19:47:28.526976+07'),
-	(43, 21, 17, 2, 48, 0, DEFAULT, 'hư', '2026-11-07 19:47:37.189569+07'),
-	(44, 20, 6, 2, 20, 0, DEFAULT, 'hư', '2026-11-07 19:47:45.690126+07'),
-	(45, 17, 11, 2, 48, 0, DEFAULT, 'hư', '2026-11-07 19:47:52.184601+07'),
-	(46, 25, 7, 2, 10, 0, DEFAULT, 'hư', '2026-11-07 19:48:11.970284+07');
+INSERT INTO public.dieu_chinh_so_luong (id, san_pham_id, quy_cach_id, nguoi_dieu_chinh_id, so_luong_truoc, so_luong_sau, ly_do, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
+	(1, 27, 9, 2, 0, 30, 'nhập hàng', '2026-11-03 16:15:54.103561+07'),
+	(2, 26, 8, 2, 0, 20, 'nhập hàng', '2026-11-03 16:17:34.908471+07'),
+	(3, 21, 17, 2, 193, 48, 'Hư', '2026-11-04 12:59:11.791323+07'),
+	(4, 24, 20, 2, 120, 10, 'Hư', '2026-11-15 14:08:01.077523+07'),
+	(5, 25, 7, 2, 90, 10, 'Hư', '2026-11-15 14:08:09.629563+07'),
+	(6, 26, 8, 2, 140, 50, 'Hư', '2026-11-04 14:38:17.917651+07'),
+	(39, 27, 9, 2, 20, 0, 'HƯ', '2026-11-07 19:47:08.37355+07'),
+	(40, 26, 8, 2, 98, 0, 'HƯ', '2026-11-07 19:47:15.778221+07'),
+	(41, 24, 20, 2, 130, 0, 'HƯ', '2026-11-07 19:47:21.654046+07'),
+	(42, 22, 26, 2, 36, 0, 'HƯ', '2026-11-07 19:47:28.526976+07'),
+	(43, 21, 17, 2, 48, 0, 'hư', '2026-11-07 19:47:37.189569+07'),
+	(44, 20, 6, 2, 20, 0, 'hư', '2026-11-07 19:47:45.690126+07'),
+	(45, 17, 11, 2, 48, 0, 'hư', '2026-11-07 19:47:52.184601+07'),
+	(46, 25, 7, 2, 10, 0, 'hư', '2026-11-07 19:48:11.970284+07');
 
 
 --
 -- Data for Name: don_dat_hang_ncc; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.don_dat_hang_ncc OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.don_dat_hang_ncc (id, ma_don_nhap, nha_cung_cap_id, nguoi_lap_id, nguoi_duyet_id, ngay_dat, ngay_giao_du_kien, trang_thai, ly_do_tu_choi, ghi_chu, ngay_duyet) OVERRIDING SYSTEM VALUE VALUES
 	(1, 'DN-ecae6c25-7ca9-435f-bccd-80f5c455fae6', 1, 2, 2, '2026-11-04 10:58:45.457189+07', NULL, 'DA_NHAN_DU', NULL, NULL, '2026-11-04 10:59:07.421739+07'),
 	(2, 'DN-e18691d0-8ec6-48f8-b3b3-7dbe47fbb18e', 1, 2, 2, '2026-11-04 10:59:44.233531+07', NULL, 'DA_NHAN_DU', NULL, NULL, '2026-11-04 11:33:58.936078+07'),
 	(3, 'DN-11337488-3885-4f7e-8ea3-01a9dad24208', 1, 2, 2, '2026-11-04 12:13:34.789937+07', NULL, 'DA_NHAN_DU', NULL, NULL, '2026-11-04 12:13:36.855034+07'),
@@ -2620,19 +2699,18 @@ INSERT INTO public.don_dat_hang_ncc OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: don_hang; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.don_hang OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.don_hang (id, ma_don, kenh_ban, khach_hang_id, nhan_vien_xu_ly_id, ngay_dat, ngay_hoan_tat, trang_thai, phi_van_chuyen, giam_gia, tong_tien, ghi_chu, ten_nguoi_nhan, sdt_nguoi_nhan, dia_chi_nhan, thoi_gian_nhan_du_kien, da_tru_so_luong, ngay_cap_nhat, khuyen_mai_id, nhan_vien_xac_nhan_id, ten_nhan_vien_xac_nhan, ma_nhan_vien_xac_nhan, thoi_gian_xac_nhan) OVERRIDING SYSTEM VALUE VALUES
 	(48, 'DH-889d6da8-1115-4c77-9165-850c71398689', 'ONLINE', 6, NULL, '2026-11-18 13:28:43.692243+07', NULL, 'DA_HUY', 0.00, 0.00, 31500.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-18 13:32:07.943823+07', NULL, NULL, NULL, NULL, NULL),
 	(46, 'DH-50d901bf-f69e-4ce8-96e3-156619cc74e9', 'ONLINE', 1, 2, '2026-11-10 12:22:40.617089+07', NULL, 'DA_HUY', 0.00, 6500.00, 26000.00, '', 'SonY', '0123456789', 'SonY | 0123456789 | 24/1 Kha Vạn Cân, Phường Tam Thắng, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-10 12:40:11.858402+07', 34, NULL, NULL, NULL, NULL),
 	(43, 'DH-35208fcf-4b1a-41d9-9948-352ab2e404d8', 'ONLINE', 6, 2, '2026-11-10 12:16:07.854049+07', NULL, 'DA_HUY', 0.00, 23000.00, 92000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-10 12:17:44.06558+07', 34, NULL, NULL, NULL, NULL),
 	(39, 'DH-dacdbd65-5775-4bf5-a64c-30aa524c96ac', 'ONLINE', 6, 2, '2026-11-09 19:53:14.65845+07', NULL, 'DA_HUY', 0.00, 13500.00, 121500.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-09 20:16:53.707903+07', 1, NULL, NULL, NULL, NULL),
 	(49, 'DH-1b2c2d9b-50cd-4f73-b9ce-a4e09c9f0d63', 'ONLINE', 6, NULL, '2026-11-18 13:37:29.186894+07', NULL, 'CHO_XAC_NHAN', 0.00, 0.00, 115000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-18 13:37:29.186894+07', NULL, NULL, NULL, NULL, NULL),
-	(47, 'DH-3a90eb4f-1294-4937-b82a-ee05fc78e136', 'ONLINE', 1, NULL, '2026-11-10 12:41:10.43514+07', NULL, 'CHO_XAC_NHAN', 0.00, 7500.00, 67500.00, '', 'SonY', '0123456789', 'SonY | 0123456789 | 24/1 Kha Vạn Cân, Phường Tam Thắng, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-10 12:41:10.43514+07', 1, NULL, NULL, NULL, NULL),
-	(50, 'DH-ac01f001-a993-44c6-a104-3e650936d33f', 'ONLINE', 6, NULL, '2026-11-20 11:48:11.995358+07', NULL, 'CHO_XAC_NHAN', 0.00, 0.00, 81000.00, 'giao đúng ngày', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-20 11:48:11.995358+07', NULL, NULL, NULL, NULL, NULL),
+	(42, 'DH-7eb42b17-20d6-481d-a235-c870a9c48545', 'ONLINE', 7, 3, '2026-11-10 12:09:47.241694+07', NULL, 'DA_HUY', 0.00, 0.00, 12500.00, 'Đơn kiểm thử tự động Demo Bank — không có tiền thật.', 'Kiểm thử Demo Bank', '0901234567', 'Kiểm thử Demo Bank | 0901234567 | Địa chỉ thử nghiệm đồ án, Phường Ba Đình, , Thành phố Hà Nội', NULL, false, '2026-12-04 14:25:25.257398+07', NULL, NULL, NULL, NULL, NULL),
 	(38, 'DH-896c9bef-0633-44eb-ad0b-e8bd0eff06e9', 'ONLINE', 6, 2, '2026-11-09 19:18:25.537325+07', NULL, 'DA_GIAO', 0.00, 38000.00, 152000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, true, '2026-11-09 19:52:19.576164+07', 34, 2, 'Ocean', 'NV-2', '2026-11-09 19:19:35.210355+07'),
 	(53, 'DH-9a20c51f-3c8d-49d8-88c1-dbc7d6922125', 'ONLINE', 6, 2, '2026-11-20 13:25:00.563813+07', NULL, 'DA_GIAO', 0.00, 0.00, 95000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, true, '2026-11-20 13:35:27.256625+07', NULL, 2, 'Ocean', 'NV-2', '2026-11-20 13:31:12.993849+07'),
 	(51, 'DH-7d6f0ba4-f61d-4548-b015-5d62d425da72', 'ONLINE', 6, 2, '2026-11-20 12:44:40.045977+07', NULL, 'DA_HUY', 0.00, 0.00, 67500.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-20 13:02:19.85268+07', NULL, NULL, NULL, NULL, NULL),
 	(1, 'DH-6c1a7221-fc52-436f-8308-5ac6fbe4a865', 'ONLINE', 1, 2, '2026-11-03 16:37:52.820068+07', NULL, 'DA_GIAO', 0.00, 0.00, 80000.00, '', 'SonY', '0123456789', 'SonY | 0123456789 | 24/1 Kha Vạn Cân, Phường Tam Thắng, , Thành phố Hồ Chí Minh', NULL, true, '2026-11-03 16:38:29.510031+07', NULL, 2, 'Ocean', 'NV-2', '2026-11-03 16:38:23.783332+07'),
-	(42, 'DH-7eb42b17-20d6-481d-a235-c870a9c48545', 'ONLINE', 7, NULL, '2026-11-10 12:09:47.241694+07', NULL, 'CHO_XAC_NHAN', 0.00, 0.00, 12500.00, 'Đơn kiểm thử tự động Demo Bank — không có tiền thật.', 'Kiểm thử Demo Bank', '0901234567', 'Kiểm thử Demo Bank | 0901234567 | Địa chỉ thử nghiệm đồ án, Phường Ba Đình, , Thành phố Hà Nội', NULL, false, '2026-11-10 12:09:47.241694+07', NULL, NULL, NULL, NULL, NULL),
+	(47, 'DH-3a90eb4f-1294-4937-b82a-ee05fc78e136', 'ONLINE', 1, 3, '2026-11-10 12:41:10.43514+07', NULL, 'DA_HUY', 0.00, 7500.00, 67500.00, '', 'SonY', '0123456789', 'SonY | 0123456789 | 24/1 Kha Vạn Cân, Phường Tam Thắng, , Thành phố Hồ Chí Minh', NULL, false, '2026-12-04 14:25:35.544542+07', 1, NULL, NULL, NULL, NULL),
 	(2, 'DH-0813adbd-aaa0-44dd-8317-57abbe8d3b7d', 'ONLINE', 1, 3, '2026-11-04 13:03:18.413361+07', NULL, 'DA_GIAO', 0.00, 0.00, 130000.00, '', 'SonY', '0123456789', 'SonY | 0123456789 | 24/1 Kha Vạn Cân, Phường Tam Thắng, , Thành phố Hồ Chí Minh', NULL, true, '2026-11-04 13:05:10.352992+07', NULL, 3, 'Skywind', 'NV-4', '2026-11-04 13:04:11.849425+07'),
 	(45, 'DH-b0d5590a-d8b1-4227-88b3-f3205cd3c49c', 'ONLINE', 1, NULL, '2026-11-10 12:21:43.5778+07', NULL, 'DA_HUY', 0.00, 13500.00, 121500.00, '', 'SonY', '0123456789', 'SonY | 0123456789 | 24/1 Kha Vạn Cân, Phường Tam Thắng, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-10 12:22:01.20673+07', 1, NULL, NULL, NULL, NULL),
 	(3, 'DH-ad03213a-3dfb-4d0f-bb40-d3c26a4b34dd', 'ONLINE', 1, 3, '2026-11-04 14:34:38.732069+07', NULL, 'DA_HUY', 0.00, 11200.00, 100800.00, '', 'SonY', '0123456789', 'SonY | 0123456789 | 24/1 Kha Vạn Cân, Phường Tam Thắng, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-04 14:37:04.762617+07', 1, 3, 'Skywind', 'NV-4', '2026-11-04 14:35:34.329885+07'),
@@ -2644,11 +2722,20 @@ INSERT INTO public.don_hang OVERRIDING SYSTEM VALUE VALUES
 	(52, 'DH-5c17757e-0490-4919-93cd-56e81d0388d9', 'ONLINE', 6, 2, '2026-11-20 13:02:34.214995+07', NULL, 'DA_HUY', 0.00, 0.00, 50000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-20 13:35:35.923787+07', NULL, NULL, NULL, NULL, NULL),
 	(54, 'DH-60d994d1-abaf-4cde-b68f-07d16ca279a2', 'ONLINE', 6, 2, '2026-11-20 13:39:57.178351+07', NULL, 'DA_HUY', 0.00, 12500.00, 50000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-11-20 13:45:25.457686+07', 34, NULL, NULL, NULL, NULL),
 	(55, 'DH-b9e04e22-02a4-46a9-9e0f-05a44e304296', 'ONLINE', 6, 2, '2026-11-20 13:46:57.556142+07', NULL, 'DA_GIAO', 0.00, 19000.00, 76000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, true, '2026-11-20 13:48:49.983488+07', 34, 2, 'Ocean', 'NV-2', '2026-11-20 13:48:46.919293+07'),
-	(56, 'DH-5f03db21-d960-4b4d-8ffe-592199530864', 'ONLINE', 6, 2, '2026-11-20 14:07:16.711465+07', NULL, 'DA_GIAO', 0.00, 19000.00, 76000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, true, '2026-11-20 14:07:49.059937+07', 34, 2, 'Ocean', 'NV-2', '2026-11-20 14:07:42.686179+07');
+	(56, 'DH-5f03db21-d960-4b4d-8ffe-592199530864', 'ONLINE', 6, 2, '2026-11-20 14:07:16.711465+07', NULL, 'DA_GIAO', 0.00, 19000.00, 76000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, true, '2026-11-20 14:07:49.059937+07', 34, 2, 'Ocean', 'NV-2', '2026-11-20 14:07:42.686179+07'),
+	(89, 'DH-e5833b34-f891-43e6-b36b-ab87e236ffd2', 'ONLINE', 6, 2, '2026-12-01 13:52:12.518166+07', NULL, 'DA_GIAO', 0.00, 0.00, 50000.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, true, '2026-12-01 13:53:36.138654+07', NULL, 2, 'Ocean', 'NV-2', '2026-12-01 13:53:31.089579+07'),
+	(50, 'DH-ac01f001-a993-44c6-a104-3e650936d33f', 'ONLINE', 6, 3, '2026-11-20 11:48:11.995358+07', NULL, 'DA_HUY', 0.00, 0.00, 81000.00, 'giao đúng ngày', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-12-04 14:25:08.816919+07', NULL, NULL, NULL, NULL, NULL),
+	(90, 'DH-65d336e1-7f96-49fd-a8e8-4be1355d66d1', 'ONLINE', 6, 2, '2026-12-04 14:00:40.281855+07', NULL, 'DA_HUY', 0.00, 0.00, 67500.00, '', 'hưng Ngô', '0786566862', 'hưng Ngô | 0786566862 | 335 Hậu Giang, Phường Bình Tây, , Thành phố Hồ Chí Minh', NULL, false, '2026-12-04 14:15:11.191906+07', NULL, 2, 'Hin', 'NV-2', '2026-12-04 14:14:48.869995+07');
 
 
 --
 -- Data for Name: email_change_challenge; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: gia_khuyen_mai_san_pham; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -2663,8 +2750,8 @@ INSERT INTO public.don_hang OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: gio_hang; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.gio_hang OVERRIDING SYSTEM VALUE VALUES
-	(141, 6, '2026-11-20 14:07:08.028765+07'),
+INSERT INTO public.gio_hang (id, khach_hang_id, ngay_cap_nhat) OVERRIDING SYSTEM VALUE VALUES
+	(141, 6, '2026-12-09 09:56:53.288694+07'),
 	(363, 7, '2026-11-10 12:09:46.99555+07'),
 	(1, 1, '2026-11-10 12:40:55.985103+07');
 
@@ -2673,7 +2760,7 @@ INSERT INTO public.gio_hang OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: hinh_anh_san_pham; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.hinh_anh_san_pham OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.hinh_anh_san_pham (id, san_pham_id, duong_dan, anh_chinh, thu_tu) OVERRIDING SYSTEM VALUE VALUES
 	(1, 11, '/api/v1/media/products/d58e11cc-83c7-3c8f-8c47-1d13f9369fd6.png', true, 0),
 	(3, 26, '/api/v1/media/products/98e4c4ed-3a47-33a0-9f56-80112e74bbda.png', true, 0),
 	(4, 25, '/api/v1/media/products/3120b46e-da11-3462-b837-4694cf74b846.png', true, 0),
@@ -2704,7 +2791,7 @@ INSERT INTO public.hinh_anh_san_pham OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: hoa_don; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.hoa_don OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.hoa_don (id, don_hang_id, nguoi_lap_id, ma_hoa_don, ngay_lap, kenh_ban, tong_thanh_toan, phi_van_chuyen, giam_gia, trang_thai) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 2, 'HD-1', '2026-11-03 16:38:23.783332+07', 'ONLINE', 80000.00, 0.00, 0.00, 'ISSUED'),
 	(2, 2, 3, 'HD-2', '2026-11-04 13:04:11.849425+07', 'ONLINE', 130000.00, 0.00, 0.00, 'ISSUED'),
 	(3, 3, 3, 'HD-3', '2026-11-04 14:35:34.329885+07', 'ONLINE', 100800.00, 0.00, 11200.00, 'CANCELLED'),
@@ -2716,7 +2803,9 @@ INSERT INTO public.hoa_don OVERRIDING SYSTEM VALUE VALUES
 	(41, 44, 2, 'HD-44', '2026-11-10 12:19:38.434618+07', 'ONLINE', 54000.00, 0.00, 13500.00, 'PAID'),
 	(42, 53, 2, 'HD-53', '2026-11-20 13:31:12.993849+07', 'ONLINE', 95000.00, 0.00, 0.00, 'PAID'),
 	(43, 55, 2, 'HD-55', '2026-11-20 13:48:46.919293+07', 'ONLINE', 76000.00, 0.00, 19000.00, 'PAID'),
-	(44, 56, 2, 'HD-56', '2026-11-20 14:07:42.686179+07', 'ONLINE', 76000.00, 0.00, 19000.00, 'PAID');
+	(44, 56, 2, 'HD-56', '2026-11-20 14:07:42.686179+07', 'ONLINE', 76000.00, 0.00, 19000.00, 'PAID'),
+	(77, 89, 2, 'HD-89', '2026-12-01 13:53:31.089579+07', 'ONLINE', 50000.00, 0.00, 0.00, 'ISSUED'),
+	(78, 90, 2, 'HD-90', '2026-12-04 14:14:48.869995+07', 'ONLINE', 67500.00, 0.00, 0.00, 'CANCELLED');
 
 
 --
@@ -2729,26 +2818,26 @@ INSERT INTO public.hoa_don OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: khach_hang; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.khach_hang OVERRIDING SYSTEM VALUE VALUES
-	(1, 3, 'SonY', '1234567890', NULL, '2026-11-03 15:25:38.232189+07'),
+INSERT INTO public.khach_hang (id, tai_khoan_id, ho_ten, dien_thoai, anh_dai_dien, ngay_tao) OVERRIDING SYSTEM VALUE VALUES
 	(6, 5, 'hưng Ngô', '0786566862', NULL, '2026-11-08 13:36:04.528191+07'),
-	(7, 6, 'Kiểm thử Demo Bank', '0901234567', NULL, '2026-11-10 12:09:45.566399+07');
+	(7, 6, 'Kiểm thử Demo Bank', '0901234567', NULL, '2026-11-10 12:09:45.566399+07'),
+	(1, 3, 'SonY', '0123456789', NULL, '2026-11-03 15:25:38.232189+07');
 
 
 --
 -- Data for Name: khuyen_mai; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.khuyen_mai OVERRIDING SYSTEM VALUE VALUES
-	(1, 'EASPORT', 'Giảm giá mạnh', NULL, 'PERCENT', 10.00, 50000.00, 0.00, '2026-11-04 14:32:25+07', '2026-11-10 14:32:25+07', 2, 1, 'CATEGORY', 'ACTIVE'),
-	(34, 'WATERBUS10', 'Giảm giá mạnh', NULL, 'PERCENT', 20.00, 50000.00, 0.00, '2026-11-08 15:02:23+07', '2026-11-22 15:00:00+07', 100, 5, 'CATEGORY', 'ACTIVE');
+INSERT INTO public.khuyen_mai (id, ma_code, ten, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, bat_dau, ket_thuc, gioi_han_su_dung, gioi_han_moi_khach, pham_vi_ap_dung, trang_thai, loai_chuong_trinh, deleted_at) OVERRIDING SYSTEM VALUE VALUES
+	(1, 'EASPORT', 'Giảm giá mạnh', NULL, 'PERCENT', 10.00, 50000.00, 0.00, '2026-11-04 14:32:25+07', '2026-11-10 14:32:25+07', 2, 1, 'CATEGORY', 'ACTIVE', 'LEGACY', NULL),
+	(34, 'WATERBUS10', 'Giảm giá mạnh', NULL, 'PERCENT', 20.00, 50000.00, 0.00, '2026-11-08 15:02:23+07', '2026-11-22 15:00:00+07', 100, 5, 'CATEGORY', 'ACTIVE', 'LEGACY', NULL);
 
 
 --
 -- Data for Name: lan_nhap_hang; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.lan_nhap_hang OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.lan_nhap_hang (id, don_ncc_id, nguoi_nhan_id, ngay_nhap, trang_thai, ngay_xac_nhan, ghi_chu) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 2, '2026-11-04 10:59:30.831078+07', 'CONFIRMED', '2026-11-04 10:59:33.262019+07', NULL),
 	(2, 2, 2, '2026-11-04 12:12:17.013658+07', 'CONFIRMED', '2026-11-04 12:12:20.214256+07', NULL),
 	(3, 3, 2, '2026-11-04 12:14:00.716347+07', 'CONFIRMED', '2026-11-04 12:14:43.161711+07', NULL),
@@ -2796,21 +2885,22 @@ INSERT INTO public.lan_nhap_hang OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: lich_su_hoa_don; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.lich_su_hoa_don OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.lich_su_hoa_don (id, hoa_don_id, tai_khoan_thuc_hien_id, trang_thai_cu, trang_thai_moi, ly_do, thoi_gian) OVERRIDING SYSTEM VALUE VALUES
 	(1, 3, NULL, 'ISSUED', 'CANCELLED', 'Cap nhat trang thai theo nghiep vu don hang', '2026-11-04 14:37:04.762617+07'),
 	(34, 39, NULL, 'ISSUED', 'PAID', 'Cap nhat trang thai theo nghiep vu don hang', '2026-11-09 20:27:35.446926+07'),
 	(35, 40, NULL, 'ISSUED', 'CANCELLED', 'Cap nhat trang thai theo nghiep vu don hang', '2026-11-10 12:01:16.156814+07'),
 	(36, 41, NULL, 'ISSUED', 'PAID', 'Cap nhat trang thai theo nghiep vu don hang', '2026-11-10 12:19:38.434618+07'),
 	(37, 42, NULL, 'ISSUED', 'PAID', 'Cap nhat trang thai theo nghiep vu don hang', '2026-11-20 13:31:12.993849+07'),
 	(38, 43, NULL, 'ISSUED', 'PAID', 'Cap nhat trang thai theo nghiep vu don hang', '2026-11-20 13:48:46.919293+07'),
-	(39, 44, NULL, 'ISSUED', 'PAID', 'Cap nhat trang thai theo nghiep vu don hang', '2026-11-20 14:07:42.686179+07');
+	(39, 44, NULL, 'ISSUED', 'PAID', 'Cap nhat trang thai theo nghiep vu don hang', '2026-11-20 14:07:42.686179+07'),
+	(72, 78, NULL, 'ISSUED', 'CANCELLED', 'Cap nhat trang thai theo nghiep vu don hang', '2026-12-04 14:15:11.191906+07');
 
 
 --
 -- Data for Name: lich_su_trang_thai_don; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.lich_su_trang_thai_don OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.lich_su_trang_thai_don (id, don_hang_id, tai_khoan_thuc_hien_id, trang_thai_cu, trang_thai_moi, ghi_chu, thoi_gian) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 2, 'CHO_XAC_NHAN', 'DANG_CHUAN_BI', '', '2026-11-03 16:38:23.783332+07'),
 	(2, 1, 2, 'DANG_CHUAN_BI', 'DANG_GIAO', '', '2026-11-03 16:38:26.349807+07'),
 	(3, 1, 2, 'DANG_GIAO', 'DA_GIAO', '', '2026-11-03 16:38:29.510031+07'),
@@ -2856,7 +2946,15 @@ INSERT INTO public.lich_su_trang_thai_don OVERRIDING SYSTEM VALUE VALUES
 	(70, 55, 2, 'DANG_GIAO', 'DA_GIAO', '', '2026-11-20 13:48:49.983488+07'),
 	(71, 56, 2, 'CHO_XAC_NHAN', 'DANG_CHUAN_BI', '', '2026-11-20 14:07:42.686179+07'),
 	(72, 56, 2, 'DANG_CHUAN_BI', 'DANG_GIAO', '', '2026-11-20 14:07:47.190839+07'),
-	(73, 56, 2, 'DANG_GIAO', 'DA_GIAO', '', '2026-11-20 14:07:49.059937+07');
+	(73, 56, 2, 'DANG_GIAO', 'DA_GIAO', '', '2026-11-20 14:07:49.059937+07'),
+	(104, 89, 2, 'CHO_XAC_NHAN', 'DANG_CHUAN_BI', '', '2026-12-01 13:53:31.089579+07'),
+	(105, 89, 2, 'DANG_CHUAN_BI', 'DANG_GIAO', '', '2026-12-01 13:53:33.479618+07'),
+	(106, 89, 2, 'DANG_GIAO', 'DA_GIAO', '', '2026-12-01 13:53:36.138654+07'),
+	(107, 90, 2, 'CHO_XAC_NHAN', 'DANG_CHUAN_BI', '', '2026-12-04 14:14:48.869995+07'),
+	(108, 90, 2, 'DANG_CHUAN_BI', 'DA_HUY', 'hết hàng', '2026-12-04 14:15:11.191906+07'),
+	(109, 50, 4, 'CHO_XAC_NHAN', 'DA_HUY', 'hư', '2026-12-04 14:25:08.816919+07'),
+	(110, 42, 4, 'CHO_XAC_NHAN', 'DA_HUY', 'ffff', '2026-12-04 14:25:25.257398+07'),
+	(111, 47, 4, 'CHO_XAC_NHAN', 'DA_HUY', 'fff', '2026-12-04 14:25:35.544542+07');
 
 
 --
@@ -2869,7 +2967,7 @@ INSERT INTO public.lich_su_trang_thai_don OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: loai_san_pham; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.loai_san_pham OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.loai_san_pham (id, ten, mo_ta, hinh_anh, hien_thi, deleted_at) OVERRIDING SYSTEM VALUE VALUES
 	(1, 'Nước ngọt có ga', 'Nước giải khát có ga', NULL, true, NULL),
 	(2, 'Nước suối', 'Nước tinh khiết', NULL, true, NULL),
 	(3, 'Trà đóng chai', 'Trà pha sẵn', NULL, true, NULL),
@@ -2895,7 +2993,7 @@ INSERT INTO public.loai_san_pham OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: nha_cung_cap; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.nha_cung_cap OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.nha_cung_cap (id, ten, ma_so_thue, nguoi_lien_he, dien_thoai, email, dia_chi, trang_thai, ngay_tao, loai_nha_cung_cap, trang_thai_xac_minh, ghi_chu_xac_minh, nguoi_xac_minh_id, thoi_diem_xac_minh) OVERRIDING SYSTEM VALUE VALUES
 	(3, 'Nước suối', NULL, 'DK Khang', '0904568777', 'DK@gmail.com', '123 Trần Bình Trọng, Phường An Đông, Thành phố Hồ Chí Minh', 'HOP_TAC', '2026-11-09 17:50:57.331424+07', 'DOANH_NGHIEP', 'CHUA_XAC_MINH', NULL, NULL, NULL),
 	(2, 'Coca-cola', '1234567777', 'Skywind', '0910209811', 'Coca@gmail.com', '336/3/6 Nguyễn Thượng Hiền, Phường Gò Vấp, Thành phố Hồ Chí Minh', 'HOP_TAC', '2026-11-04 13:10:07.968792+07', 'DOANH_NGHIEP', 'CAN_KIEM_TRA_LAI', NULL, NULL, NULL),
 	(1, 'Boobiboo', '1234567890', 'Mister_Dat', '1234567890', 'Mr.Dat@gmail.com', '24/1 Kha Vạn Cân, Phường Bình Trị Đông, Thành phố Hồ Chí Minh', 'HOP_TAC', '2026-11-04 10:57:21.919355+07', 'DOANH_NGHIEP', 'CAN_KIEM_TRA_LAI', NULL, NULL, NULL),
@@ -2906,7 +3004,7 @@ INSERT INTO public.nha_cung_cap OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: nha_cung_cap_san_pham; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.nha_cung_cap_san_pham VALUES
+INSERT INTO public.nha_cung_cap_san_pham (nha_cung_cap_id, san_pham_id, gia_nhap_tham_khao) VALUES
 	(1, 23, NULL),
 	(1, 17, NULL),
 	(2, 26, NULL),
@@ -2936,18 +3034,18 @@ INSERT INTO public.nha_cung_cap_san_pham VALUES
 -- Data for Name: nhan_vien; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.nhan_vien OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.nhan_vien (id, tai_khoan_id, ma_nhan_vien, ho_ten, ngay_sinh, gioi_tinh, dien_thoai, email_lien_he, dia_chi, chuc_vu, ngay_vao_lam, trang_thai) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 'NV-1', 'Quản trị viên', NULL, NULL, NULL, NULL, NULL, 'ADMIN', '2026-11-03', 'ACTIVE'),
 	(4, 3, 'NV-3', 'SonY', NULL, NULL, '0123456789', NULL, NULL, NULL, NULL, 'ACTIVE'),
-	(2, 2, 'NV-2', 'Ocean', NULL, NULL, '0786566862', NULL, '31 Chu Văn An, Phường Bình Tiên, Thành phố Hồ Chí Minh', NULL, NULL, 'ACTIVE'),
-	(3, 4, 'NV-4', 'Skywind', NULL, NULL, '0792040241', NULL, '', NULL, NULL, 'ACTIVE');
+	(3, 4, 'NV-4', 'Skywind', NULL, NULL, '0792040241', NULL, '', NULL, NULL, 'ACTIVE'),
+	(2, 2, 'NV-2', 'Hin', '2004-09-10', 'NAM', '0786566862', NULL, '31 Chu Văn An, Phường Bình Tiên, Thành phố Hồ Chí Minh', NULL, NULL, 'ACTIVE');
 
 
 --
 -- Data for Name: nhat_ky_hoat_dong; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 'LOGIN', 'tai_khoan', 1, NULL, '2026-11-03 13:15:58.629248+07'),
 	(2, 1, 'LOGIN', 'tai_khoan', 1, NULL, '2026-11-03 15:23:53.063427+07'),
 	(3, 1, 'ACCOUNT_CREATE', 'tai_khoan', 2, NULL, '2026-11-03 15:24:45.072766+07'),
@@ -2997,7 +3095,8 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(47, 2, 'PURCHASE_DA_DUYET', 'don_dat_hang_ncc', 1, NULL, '2026-11-04 10:59:07.421739+07'),
 	(48, 2, 'RECEIPT_DRAFT', 'lan_nhap_hang', 1, NULL, '2026-11-04 10:59:30.831078+07'),
 	(49, 2, 'RECEIPT_CONFIRM', 'lan_nhap_hang', 1, NULL, '2026-11-04 10:59:33.262019+07'),
-	(50, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 2, NULL, '2026-11-04 10:59:44.233531+07'),
+	(50, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 2, NULL, '2026-11-04 10:59:44.233531+07');
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(51, 2, 'UPDATE', 'nha_cung_cap', 1, NULL, '2026-11-04 11:31:56.13304+07'),
 	(52, 2, 'UPDATE', 'nha_cung_cap', 1, NULL, '2026-11-04 11:32:56.205483+07'),
 	(53, 2, 'PURCHASE_DA_DUYET', 'don_dat_hang_ncc', 2, NULL, '2026-11-04 11:33:58.936078+07'),
@@ -3048,7 +3147,7 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(98, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 7, NULL, '2026-11-04 13:43:56.957398+07'),
 	(99, 2, 'PURCHASE_DA_DUYET', 'don_dat_hang_ncc', 7, NULL, '2026-11-04 13:44:16.373392+07'),
 	(100, 2, 'RECEIPT_DRAFT', 'lan_nhap_hang', 7, NULL, '2026-11-04 13:53:59.862233+07');
-INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(101, 2, 'RECEIPT_CONFIRM', 'lan_nhap_hang', 7, NULL, '2026-11-04 13:54:10.677797+07'),
 	(102, 2, 'IMPORT_PACKAGE_CREATE', 'quy_cach_san_pham', 35, NULL, '2026-11-04 13:54:57.810125+07'),
 	(103, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 8, NULL, '2026-11-04 13:54:57.810125+07'),
@@ -3098,7 +3197,8 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(147, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-11-04 17:03:45.786161+07'),
 	(148, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 13, NULL, '2026-11-04 17:20:14.801639+07'),
 	(149, 2, 'PURCHASE_DA_DUYET', 'don_dat_hang_ncc', 13, NULL, '2026-11-04 17:20:32.142359+07'),
-	(150, 4, 'RECEIPT_DRAFT', 'lan_nhap_hang', 13, NULL, '2026-11-04 17:21:10.930847+07'),
+	(150, 4, 'RECEIPT_DRAFT', 'lan_nhap_hang', 13, NULL, '2026-11-04 17:21:10.930847+07');
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(151, 4, 'RECEIPT_CONFIRM', 'lan_nhap_hang', 13, NULL, '2026-11-04 17:21:56.50741+07'),
 	(152, 2, 'IMPORT_PACKAGE_CREATE', 'quy_cach_san_pham', 38, NULL, '2026-11-04 17:29:08.79452+07'),
 	(153, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 14, NULL, '2026-11-04 17:29:08.79452+07'),
@@ -3149,7 +3249,7 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(228, 2, 'UPDATE_SUPPLIER_PRODUCTS', 'nha_cung_cap', 1, NULL, '2026-11-08 14:31:09.413202+07'),
 	(229, 2, 'CREATE', 'khuyen_mai', 34, NULL, '2026-11-08 15:03:19.26275+07'),
 	(230, 2, 'UPDATE', 'khuyen_mai', 1, NULL, '2026-11-08 15:03:45.086902+07');
-INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(231, 2, 'UPDATE', 'khuyen_mai', 1, NULL, '2026-11-08 15:04:04.149984+07'),
 	(232, 5, 'CHECKOUT', 'don_hang', 37, NULL, '2026-11-08 15:15:30.126268+07'),
 	(233, 2, 'ORDER_DANG_CHUAN_BI', 'don_hang', 37, NULL, '2026-11-08 15:15:46.004724+07'),
@@ -3199,7 +3299,8 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(277, 2, 'UPDATE', 'san_pham', 6, NULL, '2026-11-09 17:47:07.745897+07'),
 	(278, 2, 'UPDATE', 'san_pham', 5, NULL, '2026-11-09 17:47:16.286921+07'),
 	(279, 2, 'UPDATE', 'san_pham', 5, NULL, '2026-11-09 17:47:26.291779+07'),
-	(280, 2, 'UPDATE', 'san_pham', 4, NULL, '2026-11-09 17:47:35.025836+07'),
+	(280, 2, 'UPDATE', 'san_pham', 4, NULL, '2026-11-09 17:47:35.025836+07');
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(281, 2, 'CREATE', 'nha_cung_cap', 3, NULL, '2026-11-09 17:50:57.331424+07'),
 	(282, 2, 'UPDATE_SUPPLIER_PRODUCTS', 'nha_cung_cap', 3, NULL, '2026-11-09 17:50:57.331424+07'),
 	(283, 2, 'UPDATE', 'nha_cung_cap', 2, NULL, '2026-11-09 17:51:49.807379+07'),
@@ -3250,7 +3351,7 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(336, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 60, NULL, '2026-11-09 18:06:24.691673+07'),
 	(337, 2, 'IMPORT_PACKAGE_CREATE', 'quy_cach_san_pham', 85, NULL, '2026-11-09 18:06:50.823032+07'),
 	(338, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 61, NULL, '2026-11-09 18:06:50.823032+07');
-INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(339, 2, 'IMPORT_PACKAGE_CREATE', 'quy_cach_san_pham', 86, NULL, '2026-11-09 18:07:11.246927+07'),
 	(340, 2, 'PURCHASE_CREATE', 'don_dat_hang_ncc', 62, NULL, '2026-11-09 18:07:11.246927+07'),
 	(341, 2, 'RECEIPT_DRAFT', 'lan_nhap_hang', 62, NULL, '2026-11-09 18:07:22.381282+07'),
@@ -3300,7 +3401,8 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(377, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-11-09 19:52:04.718092+07'),
 	(378, 2, 'ORDER_DA_GIAO', 'don_hang', 38, NULL, '2026-11-09 19:52:19.576164+07'),
 	(379, 5, 'CHECKOUT', 'don_hang', 39, NULL, '2026-11-09 19:53:14.65845+07'),
-	(380, 2, 'ORDER_DA_HUY', 'don_hang', 39, NULL, '2026-11-09 20:16:53.707903+07'),
+	(380, 2, 'ORDER_DA_HUY', 'don_hang', 39, NULL, '2026-11-09 20:16:53.707903+07');
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(381, 5, 'CHECKOUT', 'don_hang', 40, NULL, '2026-11-09 20:26:44.280559+07'),
 	(382, 5, 'LOCAL_DEMO_TEST_PAYMENT_RECEIVED', 'thanh_toan', 40, NULL, '2026-11-09 20:26:48.645068+07'),
 	(383, 2, 'ORDER_DANG_CHUAN_BI', 'don_hang', 40, NULL, '2026-11-09 20:27:35.446926+07'),
@@ -3351,7 +3453,7 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(428, 5, 'LOGIN', 'tai_khoan', 5, NULL, '2026-11-17 11:18:27.975014+07'),
 	(429, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-11-17 12:59:28.113463+07'),
 	(430, 2, 'ACCOUNT_DELETE', 'tai_khoan', 6, NULL, '2026-11-17 13:00:01.857861+07');
-INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
 	(431, 5, 'LOGIN', 'tai_khoan', 5, NULL, '2026-11-18 13:18:32.3266+07'),
 	(432, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-11-18 13:25:54.247641+07'),
 	(433, 2, 'ACCOUNT_LOCKED', 'tai_khoan', 1, NULL, '2026-11-18 13:28:14.533113+07'),
@@ -3383,14 +3485,89 @@ INSERT INTO public.nhat_ky_hoat_dong OVERRIDING SYSTEM VALUE VALUES
 	(459, 5, 'CUSTOMER_TRANSFER_CONFIRMED', 'thanh_toan', 56, NULL, '2026-11-20 14:07:28.751722+07'),
 	(460, 2, 'ORDER_DANG_CHUAN_BI', 'don_hang', 56, NULL, '2026-11-20 14:07:42.686179+07'),
 	(461, 2, 'ORDER_DANG_GIAO', 'don_hang', 56, NULL, '2026-11-20 14:07:47.190839+07'),
-	(462, 2, 'ORDER_DA_GIAO', 'don_hang', 56, NULL, '2026-11-20 14:07:49.059937+07');
+	(462, 2, 'ORDER_DA_GIAO', 'don_hang', 56, NULL, '2026-11-20 14:07:49.059937+07'),
+	(491, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 12:14:55.990532+07'),
+	(492, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 12:16:39.227039+07'),
+	(493, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 12:31:30.229767+07'),
+	(494, 2, 'UPDATE', 'nha_cung_cap', 4, NULL, '2026-12-01 12:32:22.149229+07'),
+	(495, 2, 'UPDATE', 'nha_cung_cap', 4, NULL, '2026-12-01 12:32:25.069109+07'),
+	(496, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 12:34:34.682252+07'),
+	(497, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 12:45:44.3806+07'),
+	(498, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 12:53:14.228964+07'),
+	(499, 2, 'STAFF_PROFILE', 'nhan_vien', 2, NULL, '2026-12-01 12:56:58.792115+07'),
+	(500, 2, 'STAFF_PROFILE', 'nhan_vien', 2, NULL, '2026-12-01 12:56:59.057409+07'),
+	(501, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:03:04.492049+07'),
+	(502, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:06:03.435045+07'),
+	(503, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:14:30.711076+07'),
+	(504, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:20:41.460769+07'),
+	(505, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:24:52.784238+07'),
+	(506, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:27:37.861984+07'),
+	(507, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:34:12.480875+07'),
+	(508, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:40:36.823363+07');
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
+	(509, 2, 'ACCOUNT_LOCKED', 'tai_khoan', 3, NULL, '2026-12-01 13:43:55.010464+07'),
+	(510, 2, 'ACCOUNT_ACTIVE', 'tai_khoan', 3, NULL, '2026-12-01 13:44:04.997176+07'),
+	(511, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:48:12.424347+07'),
+	(512, 5, 'LOGIN', 'tai_khoan', 5, NULL, '2026-12-01 13:51:58.063184+07'),
+	(513, 5, 'CHECKOUT', 'don_hang', 89, NULL, '2026-12-01 13:52:12.518166+07'),
+	(514, 2, 'ORDER_DANG_CHUAN_BI', 'don_hang', 89, NULL, '2026-12-01 13:53:31.089579+07'),
+	(515, 2, 'ORDER_DANG_GIAO', 'don_hang', 89, NULL, '2026-12-01 13:53:33.479618+07'),
+	(516, 2, 'ORDER_DA_GIAO', 'don_hang', 89, NULL, '2026-12-01 13:53:36.138654+07'),
+	(517, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 13:58:04.151331+07'),
+	(518, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 14:01:23.327082+07'),
+	(519, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 14:07:14.966362+07'),
+	(520, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 14:17:19.842325+07'),
+	(521, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 14:26:33.848258+07'),
+	(522, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-01 14:35:35.421377+07'),
+	(523, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 11:42:18.849172+07'),
+	(524, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 11:43:15.060042+07'),
+	(525, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 12:27:06.707107+07'),
+	(526, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 12:27:29.411125+07'),
+	(527, 2, 'ACCOUNT_EDIT', 'tai_khoan', 3, NULL, '2026-12-02 12:31:21.312189+07'),
+	(528, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 12:32:21.558156+07'),
+	(529, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 20:32:45.805912+07'),
+	(530, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 20:36:18.588822+07'),
+	(531, 2, 'STAFF_PROFILE', 'nhan_vien', 2, NULL, '2026-12-02 20:39:41.098103+07'),
+	(532, 2, 'STAFF_PROFILE', 'nhan_vien', 2, NULL, '2026-12-02 20:39:50.811676+07'),
+	(533, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 20:56:48.482407+07'),
+	(534, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-02 21:12:32.217281+07'),
+	(535, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-04 13:59:34.594372+07'),
+	(536, 5, 'LOGIN', 'tai_khoan', 5, NULL, '2026-12-04 14:00:02.911567+07'),
+	(537, 5, 'LOGIN', 'tai_khoan', 5, NULL, '2026-12-04 14:00:16.032269+07'),
+	(538, 5, 'CHECKOUT', 'don_hang', 90, NULL, '2026-12-04 14:00:40.281855+07'),
+	(539, 4, 'LOGIN', 'tai_khoan', 4, NULL, '2026-12-04 14:01:24.029483+07'),
+	(540, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-04 14:14:38.705796+07'),
+	(541, 2, 'ORDER_DANG_CHUAN_BI', 'don_hang', 90, NULL, '2026-12-04 14:14:48.869995+07'),
+	(542, 2, 'ORDER_DA_HUY', 'don_hang', 90, NULL, '2026-12-04 14:15:11.191906+07'),
+	(543, 4, 'LOGIN', 'tai_khoan', 4, NULL, '2026-12-04 14:16:58.167373+07'),
+	(544, 4, 'LOGIN', 'tai_khoan', 4, NULL, '2026-12-04 14:19:29.68789+07'),
+	(545, 4, 'LOGIN', 'tai_khoan', 4, NULL, '2026-12-04 14:19:55.008358+07'),
+	(546, 4, 'LOGIN', 'tai_khoan', 4, NULL, '2026-12-04 14:23:36.667774+07'),
+	(547, 4, 'LOGIN', 'tai_khoan', 4, NULL, '2026-12-04 14:24:42.752191+07'),
+	(548, 4, 'ORDER_DA_HUY', 'don_hang', 50, NULL, '2026-12-04 14:25:08.816919+07'),
+	(549, 4, 'ORDER_DA_HUY', 'don_hang', 42, NULL, '2026-12-04 14:25:25.257398+07'),
+	(550, 4, 'ORDER_DA_HUY', 'don_hang', 47, NULL, '2026-12-04 14:25:35.544542+07'),
+	(551, 4, 'LOGIN', 'tai_khoan', 4, NULL, '2026-12-04 14:31:14.293378+07'),
+	(552, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-04 14:35:58.405569+07'),
+	(553, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-04 14:36:51.958018+07'),
+	(554, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-04 14:44:45.214346+07'),
+	(555, 2, 'UPDATE', 'san_pham', 27, NULL, '2026-12-04 14:46:41.935087+07'),
+	(556, 2, 'UPDATE', 'san_pham', 27, NULL, '2026-12-04 14:46:47.903789+07'),
+	(557, 2, 'UPDATE', 'san_pham', 27, NULL, '2026-12-04 14:47:06.282399+07'),
+	(558, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-04 14:49:16.052601+07');
+INSERT INTO public.nhat_ky_hoat_dong (id, tai_khoan_id, hanh_dong, doi_tuong, doi_tuong_id, du_lieu_thay_doi, thoi_diem) OVERRIDING SYSTEM VALUE VALUES
+	(559, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-04 14:52:35.138843+07'),
+	(560, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-04 15:00:46.971467+07'),
+	(561, 5, 'LOGIN', 'tai_khoan', 5, NULL, '2026-12-09 09:38:35.925811+07'),
+	(562, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-09 09:46:30.22599+07'),
+	(563, 2, 'LOGIN', 'tai_khoan', 2, NULL, '2026-12-10 13:23:03.22869+07');
 
 
 --
 -- Data for Name: password_reset_challenge; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.password_reset_challenge VALUES
+INSERT INTO public.password_reset_challenge (id, tai_khoan_id, otp_hash, het_han, so_lan_sai, reset_token_hash, reset_het_han, da_dung, gui_that_bai, tao_luc) VALUES
 	('140ed2bf-deb4-4b0c-b455-0cf5b43c1a37', 5, NULL, '2026-11-11 13:33:58.632984+07', 0, NULL, NULL, true, false, '2026-11-11 13:28:58.632984+07'),
 	('6e74ac5d-9da5-4108-96cd-d0c8d90d09e0', 5, NULL, '2026-11-11 13:45:36.865502+07', 1, 'ee2d423fe8c93f9352636fb9ca65b5646c6a92760c0e04f7c394d70080f464fb', '2026-11-11 13:46:29.994957+07', false, false, '2026-11-11 13:40:36.865502+07');
 
@@ -3399,7 +3576,7 @@ INSERT INTO public.password_reset_challenge VALUES
 -- Data for Name: payment_notification; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.payment_notification OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.payment_notification (id, payment_id, order_id, message, created_at) OVERRIDING SYSTEM VALUE VALUES
 	(1, 53, 53, 'Đơn hàng DH-9a20c51f-3c8d-49d8-88c1-dbc7d6922125 đã thanh toán thành công 95.000đ qua VNPAY Sandbox', '2026-11-20 13:30:55.11731+07'),
 	(2, 55, 55, 'Đơn hàng DH-b9e04e22-02a4-46a9-9e0f-05a44e304296 đã thanh toán thành công 76.000đ qua VNPAY Sandbox', '2026-11-20 13:48:21.950796+07'),
 	(3, 56, 56, 'Khách hàng đã xác nhận chuyển khoản đơn DH-5f03db21-d960-4b4d-8ffe-592199530864. Vui lòng kiểm tra tiền trước khi xác nhận đơn.', '2026-11-20 14:07:28.751722+07');
@@ -3409,7 +3586,7 @@ INSERT INTO public.payment_notification OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: pham_vi_khuyen_mai; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.pham_vi_khuyen_mai OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.pham_vi_khuyen_mai (id, khuyen_mai_id, san_pham_id, loai_san_pham_id, thuong_hieu_id) OVERRIDING SYSTEM VALUE VALUES
 	(44, 1, NULL, 10, NULL),
 	(45, 1, NULL, 8, NULL),
 	(46, 1, NULL, 7, NULL),
@@ -3426,7 +3603,7 @@ INSERT INTO public.pham_vi_khuyen_mai OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: phien_xac_thuc; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.phien_xac_thuc OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.phien_xac_thuc (id, tai_khoan_id, token_hash, het_han, da_thu_hoi, ngay_tao) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, '6167d736b6d17cc669d1072b42f3c79d43b24677b650681445856b902e025309', '2026-11-03 21:15:59.011174+07', true, '2026-11-03 13:15:58.629248+07'),
 	(26, 4, 'fa82d9bdc80a0c86a47d08319f47fa4765deab1f55abe88a2841f10bd493550d', '2026-11-04 22:19:52.575499+07', true, '2026-11-04 14:19:52.228479+07'),
 	(6, 4, 'c9fa5b4ae74f3b2da396f4f713b03f1905ef36a7c7653c0fccccd189fc9381f0', '2026-11-03 23:33:57.441364+07', true, '2026-11-03 15:33:57.120073+07'),
@@ -3445,19 +3622,14 @@ INSERT INTO public.phien_xac_thuc OVERRIDING SYSTEM VALUE VALUES
 	(13, 4, '2b35c35c66815371a57c93bac8064b03170e28fdc4ad0554e18896b146703ee1', '2026-11-03 23:55:26.574215+07', true, '2026-11-03 15:55:26.226455+07'),
 	(14, 2, '1d43c8483b2058013db7ed3a46c319686861807d8ea892cb73c89bfa35c66e36', '2026-11-03 23:56:04.550803+07', true, '2026-11-03 15:56:04.156692+07'),
 	(15, 2, 'f892ff8a28407f18869e077d0f2823735c50972123fb789a7be911ec23b9d771', '2026-11-03 23:56:18.159059+07', true, '2026-11-03 15:56:17.766715+07'),
-	(16, 3, '8464b708f475c06cea3c4715277225137197366626d47cc5e4bd826901998ac4', '2026-11-03 23:57:38.577874+07', false, '2026-11-03 15:57:38.276637+07'),
 	(17, 4, '2103c4432ef6ec4f0ef016439e46c8a113dccdfecb4c1cbf9394d095c2038604', '2026-11-03 23:58:52.849175+07', true, '2026-11-03 15:58:52.525088+07'),
-	(19, 3, '494fc5d42d5afccf9df32b907f3787282b517ad865e5299d28f9a9f38c4aa73d', '2026-11-04 00:37:26.574017+07', false, '2026-11-03 16:37:25.617458+07'),
 	(18, 2, '9bb40af5a9cac3c6711d8d09e28cbdc123ef3c6a4064284d5a96374283d4746a', '2026-11-04 00:10:30.837251+07', true, '2026-11-03 16:10:29.983817+07'),
-	(20, 3, '0658149d2b2442f4ac4aadb8cd3608ab3f480d6d277363b15f1f7fd3b77873a3', '2026-11-04 18:31:09.995028+07', false, '2026-11-04 10:31:09.553664+07'),
-	(22, 3, 'd7b6694d8fe10602253034420efb75738fe18528e90c73716a2a549d7a888434', '2026-11-04 21:02:13.817865+07', false, '2026-11-04 13:02:13.461228+07'),
 	(21, 2, 'fbb95406df674d380bcaf8c4e7f479aef4312903ed3f58c09fc1fa87eea73fa4', '2026-11-04 18:31:44.452433+07', true, '2026-11-04 10:31:44.162218+07'),
 	(23, 4, '25dd336e600eb073fc59ab6d016994a4eca7d50b7adeaeec687c2f4e4c9f3824', '2026-11-04 21:03:45.211475+07', true, '2026-11-04 13:03:44.833403+07'),
 	(24, 2, 'ee96ecbe6ff2c6f86170d186d75696ab055744fac760f94ba84eb2d6ce23cdc9', '2026-11-04 21:05:05.256177+07', false, '2026-11-04 13:05:04.978915+07'),
 	(25, 2, '4183a80ffdf26191e8b5c7324729c420faa4ed29b90e3513690221e0ad89406c', '2026-11-15 22:03:39.581231+07', true, '2026-11-15 14:03:39.037519+07'),
 	(29, 4, 'f0e12dfda5e13b099532a98d4b4cf1fd4c013875c13ce979defb0bfd2ea21146', '2026-11-04 22:35:22.246273+07', true, '2026-11-04 14:35:21.951468+07'),
 	(31, 2, '98624957ece775c31b8fd7f76ac953646aed0a2e60a71f4dc415714c348a972b', '2026-11-05 00:02:35.213789+07', false, '2026-11-04 16:02:34.904803+07'),
-	(32, 3, 'ee0b58aef6f598eebe454bb7352312891690c2ebf7a984afc61ace1c3f4271d2', '2026-11-05 00:06:24.607271+07', true, '2026-11-04 16:06:24.292369+07'),
 	(33, 2, 'd64dc18f82dc620e1de5545c3e2490430d71d6df674eaa6e0254476d6782ea43', '2026-11-05 00:16:20.543496+07', false, '2026-11-04 16:16:20.216214+07'),
 	(34, 4, '4d6990a340d7c4707ede65b45e32daa1b95099eb79d3255d9e124e0110a5e2ca', '2026-11-05 00:57:27.442013+07', false, '2026-11-04 16:57:24.927009+07'),
 	(35, 4, '486f7b87bc57873a58ca0928bd6061e31dc28905856fe482b094cd110d5dad17', '2026-11-05 00:57:38.097097+07', false, '2026-11-04 16:57:36.813736+07'),
@@ -3465,8 +3637,6 @@ INSERT INTO public.phien_xac_thuc OVERRIDING SYSTEM VALUE VALUES
 	(37, 4, 'e469cc965b598abe646f0c64e9538ff51c72bdbffa390f7f8d7341814877f740', '2026-11-05 01:01:07.45073+07', false, '2026-11-04 17:01:06.848412+07'),
 	(38, 2, '7e3d5da91d910560cfbe7fea1bbb6dc092717643cdb4b9e4a60e154cd89ad6aa', '2026-11-05 01:03:46.109798+07', false, '2026-11-04 17:03:45.786161+07'),
 	(59, 2, 'd2abc8ddaf2fdb22c959243cabc7d22b36bea11468ae8c5b06cc055638065670', '2026-11-08 03:12:28.388186+07', false, '2026-11-07 19:12:27.624876+07'),
-	(60, 3, '5660c14a5d8a50696728116dbe9d2690d389294b8c5af17f7c1898f6a24497c5', '2026-11-08 04:23:35.571725+07', false, '2026-11-07 20:23:35.136678+07'),
-	(61, 3, '81b69e35b3acd75739582e34894075f2abfcff5e0fef12c00f8ec7a3fd00d07c', '2026-11-08 21:05:27.3484+07', true, '2026-11-08 13:05:26.842716+07'),
 	(68, 5, '89fd81bed631c4373c5a890f8762d99a9c82671fa9621d1106f76451d269b5b6', '2026-11-08 22:21:37.753482+07', false, '2026-11-08 14:21:37.42176+07'),
 	(62, 2, '4e244674034bacfe4402ae652a3c3966fc1f2bd70268efaef8dbe22be2bc18bf', '2026-11-08 21:06:20.080329+07', true, '2026-11-08 13:06:19.797015+07'),
 	(65, 2, '390aa87c955831e42cdb0c8bda1a89ef3070b04b64ecab0c453cda4660e43772', '2026-11-08 22:07:48.816292+07', true, '2026-11-08 14:07:48.442756+07'),
@@ -3483,13 +3653,15 @@ INSERT INTO public.phien_xac_thuc OVERRIDING SYSTEM VALUE VALUES
 	(75, 4, '2009a8bdf62a5d55644cfc35e0cee6fbe2715aa7c3955ff12c841b9d9a549ec9', '2026-11-10 19:31:48.501675+07', true, '2026-11-10 11:31:47.940027+07'),
 	(76, 5, '3deef55b86037857d671be72432701ced1db64646fd17a1bc4969e2ba6980f26', '2026-11-10 19:32:09.867863+07', true, '2026-11-10 11:32:09.528041+07'),
 	(78, 2, '3bc2001401b67bd7d8a7a809094be6952c811fe3199c3aeda3f256161b81645b', '2026-11-10 20:11:54.531133+07', false, '2026-11-10 12:11:54.224981+07'),
+	(77, 6, '307fc4a2a87dbf4f2dcc3e808e61becfc42e4c050dd9b80ffc9f999c5c44c47f', '2026-11-10 20:09:46.806437+07', true, '2026-11-10 12:09:46.476284+07');
+INSERT INTO public.phien_xac_thuc (id, tai_khoan_id, token_hash, het_han, da_thu_hoi, ngay_tao) OVERRIDING SYSTEM VALUE VALUES
 	(79, 3, '74ac6c5ef13713af5cf95f0a42a2b42e8ff37cee60629e4f505cdaa7d98b9eb2', '2026-11-10 20:21:16.969846+07', true, '2026-11-10 12:21:16.63318+07'),
-	(77, 6, '307fc4a2a87dbf4f2dcc3e808e61becfc42e4c050dd9b80ffc9f999c5c44c47f', '2026-11-10 20:09:46.806437+07', true, '2026-11-10 12:09:46.476284+07'),
-	(80, 3, 'e5991dbedd28ed0aa3665451e9e71019256248bbc62aeae24de9b3b8c2444a90', '2026-11-10 20:26:23.877459+07', true, '2026-11-10 12:26:23.480332+07'),
+	(115, 2, 'be7a725614407d11851f8fbd701c5907d622f8dbee7686eace565699b5c51ac7', '2026-12-01 21:40:37.183134+07', true, '2026-12-01 13:40:36.823363+07'),
 	(81, 5, '85cd74589a13192b2f312452ab961c8caea1d68da48ab23e7c6c32c288725803', '2026-11-10 21:05:51.463649+07', false, '2026-11-10 13:05:50.960162+07'),
 	(82, 5, 'aaf7b60c65060a6d0446cacc5f917503f0dd4ba08595df117718c3c57d7aa2a4', '2026-11-11 19:52:48.550237+07', true, '2026-11-11 11:52:48.205134+07'),
 	(83, 5, '61c0325240e0525c054ab5a3e30e68ebbb8fa1f8179d41625fffc872b95baaef', '2026-11-11 19:53:00.389439+07', true, '2026-11-11 11:53:00.080848+07'),
 	(85, 2, 'f4738871c421b434f81d767600144f673ef09fbdda47cc266daef5a430712f5b', '2026-11-11 19:55:33.18645+07', false, '2026-11-11 11:55:32.783075+07'),
+	(111, 2, '806d6260ca36ae89f9419af3b63663e92d4db2df8b53ed2bc08bffe3375732d4', '2026-12-01 21:20:41.804516+07', true, '2026-12-01 13:20:41.460769+07'),
 	(84, 5, '40d17a2c5b81b39eb7283cfb83fb4d022559903f8ef1df6376a3de8045c4fbd1', '2026-11-11 19:53:14.293222+07', true, '2026-11-11 11:53:13.949678+07'),
 	(89, 5, '2eff191503fdedd708d3d6452a60cdce6c68ce4d5cd70fee56c53defc6fbc728', '2026-11-11 21:45:10.703986+07', false, '2026-11-11 13:45:10.415204+07'),
 	(90, 2, '33e2731f577de407c1d3f3e41b00081a30c51e1e15de0131c6cfeb7d87bff5cd', '2026-11-14 00:08:35.702136+07', false, '2026-11-13 16:08:35.091921+07'),
@@ -3500,6 +3672,7 @@ INSERT INTO public.phien_xac_thuc OVERRIDING SYSTEM VALUE VALUES
 	(95, 2, '75b23d411266fe020b79e466e1b5f9405231312e2f5e4b1255f31b4ba3549d51', '2026-11-17 20:59:28.563777+07', false, '2026-11-17 12:59:28.113463+07'),
 	(96, 5, '5e9911984ab6a9e48def100d30604663ac2ca9a08137f71be9efe2cbbfcef784', '2026-11-18 21:18:32.802025+07', false, '2026-11-18 13:18:32.3266+07'),
 	(97, 2, 'fe20062c50ab7fd05854a79a5eb20dddd58d022846fc24d192ca16bb37ee3148', '2026-11-18 21:25:54.88915+07', false, '2026-11-18 13:25:54.247641+07'),
+	(112, 2, '3910343bdb374b21ee6d30d1c11aebe901f4171da210eefa2f5b103d54ef988a', '2026-12-01 21:24:53.125275+07', true, '2026-12-01 13:24:52.784238+07'),
 	(2, 1, '03ca8c2bf444b990dab5045e081e693f63e3056fe2dfa155aa59d78cfb8b78df', '2026-11-03 23:23:53.391026+07', true, '2026-11-03 15:23:53.063427+07'),
 	(86, 1, 'a47fcf10fbb07e0d26983729dd84a195fa6387eb9216705a26386bd681cf0a38', '2026-11-11 19:59:26.787199+07', true, '2026-11-11 11:59:26.006605+07'),
 	(87, 1, '8f3a15a37412a8345f4e60b3ba2efa3e10e758c204afb7445f9c098c5ec53881', '2026-11-11 20:01:12.500924+07', true, '2026-11-11 12:01:12.099936+07'),
@@ -3507,14 +3680,71 @@ INSERT INTO public.phien_xac_thuc OVERRIDING SYSTEM VALUE VALUES
 	(98, 5, '651167fb86906d38a9ae75dcf8489dad9f4e7ef96c648d6edf6affac846af44d', '2026-11-20 19:47:42.587735+07', false, '2026-11-20 11:47:41.929704+07'),
 	(99, 5, '0f887160e5b358de6ea44793367ba4f89862b491faba845f75ca6200a62923b8', '2026-11-20 20:43:58.283523+07', false, '2026-11-20 12:43:56.458916+07'),
 	(100, 2, 'd52bfa13f3276d6618dda4fa2432f988599ab017a3c37a676e6cd17da68cf5cd', '2026-11-20 20:44:18.516564+07', false, '2026-11-20 12:44:17.547162+07'),
-	(101, 2, '0408f4d00be66479d00e3a0a7167a25be86f1b331a9237e55e25e5c0b01a9884', '2026-11-20 21:38:46.619314+07', false, '2026-11-20 13:38:46.255344+07');
+	(101, 2, '0408f4d00be66479d00e3a0a7167a25be86f1b331a9237e55e25e5c0b01a9884', '2026-11-20 21:38:46.619314+07', false, '2026-11-20 13:38:46.255344+07'),
+	(103, 2, '249a3505682e95ed00ef5f91d8d36a12b1314c2e899b18dd1a2d2188012c4263', '2026-12-01 20:16:39.591443+07', false, '2026-12-01 12:16:39.227039+07'),
+	(102, 2, '0354e3055072291c80ce273d8d8436dd71e65a1dd8fa262df26f5262639bffd3', '2026-12-01 20:14:56.497532+07', true, '2026-12-01 12:14:55.990532+07'),
+	(104, 2, '8347e02208cf8ae3db86ab0aaad9c530482a9b62c72eec381c78247b5744ee32', '2026-12-01 20:31:30.593169+07', true, '2026-12-01 12:31:30.229767+07'),
+	(105, 2, '105e45ff9086a7fcf731e714c491805d0fe23fb660eb750c79186c2d12300fda', '2026-12-01 20:34:35.271284+07', true, '2026-12-01 12:34:34.682252+07'),
+	(106, 2, '9625c3471051b8219f56baa43dedde21e1f1c53a38e997df23f2f3c3399aa0db', '2026-12-01 20:45:44.73974+07', true, '2026-12-01 12:45:44.3806+07'),
+	(107, 2, '9ca929c310267b325527f9179ab8092d4c8c122caf09cb1d0d4968289054e093', '2026-12-01 20:53:14.536072+07', true, '2026-12-01 12:53:14.228964+07'),
+	(108, 2, 'ae679d2cb7ec1b27c1151ae975ef59a03f100384476fe5e5ee76b07fdd87c15f', '2026-12-01 21:03:04.807525+07', true, '2026-12-01 13:03:04.492049+07'),
+	(109, 2, '6ff68e2c8b04acc2c631de994807c41de0370db09e38509307569b4383b62dd1', '2026-12-01 21:06:03.870338+07', true, '2026-12-01 13:06:03.435045+07'),
+	(110, 2, '4614cacff48f501492b624c6bc2e59598047047ac1fccc041ea762a9d9923b8c', '2026-12-01 21:14:31.155969+07', true, '2026-12-01 13:14:30.711076+07'),
+	(113, 2, '922c35f62419ba40dc5df22328a3c8ac2b95f471c6a102da041110aea7b7593e', '2026-12-01 21:27:38.289543+07', true, '2026-12-01 13:27:37.861984+07'),
+	(114, 2, '5c03a69dd9dd2492ac31bbb27e9e6532f82f4ddaef3a3200f2420f8e4eaac8ad', '2026-12-01 21:34:12.832512+07', true, '2026-12-01 13:34:12.480875+07'),
+	(16, 3, '8464b708f475c06cea3c4715277225137197366626d47cc5e4bd826901998ac4', '2026-11-03 23:57:38.577874+07', true, '2026-11-03 15:57:38.276637+07'),
+	(19, 3, '494fc5d42d5afccf9df32b907f3787282b517ad865e5299d28f9a9f38c4aa73d', '2026-11-04 00:37:26.574017+07', true, '2026-11-03 16:37:25.617458+07'),
+	(20, 3, '0658149d2b2442f4ac4aadb8cd3608ab3f480d6d277363b15f1f7fd3b77873a3', '2026-11-04 18:31:09.995028+07', true, '2026-11-04 10:31:09.553664+07'),
+	(22, 3, 'd7b6694d8fe10602253034420efb75738fe18528e90c73716a2a549d7a888434', '2026-11-04 21:02:13.817865+07', true, '2026-11-04 13:02:13.461228+07'),
+	(32, 3, 'ee0b58aef6f598eebe454bb7352312891690c2ebf7a984afc61ace1c3f4271d2', '2026-11-05 00:06:24.607271+07', true, '2026-11-04 16:06:24.292369+07'),
+	(60, 3, '5660c14a5d8a50696728116dbe9d2690d389294b8c5af17f7c1898f6a24497c5', '2026-11-08 04:23:35.571725+07', true, '2026-11-07 20:23:35.136678+07'),
+	(61, 3, '81b69e35b3acd75739582e34894075f2abfcff5e0fef12c00f8ec7a3fd00d07c', '2026-11-08 21:05:27.3484+07', true, '2026-11-08 13:05:26.842716+07'),
+	(80, 3, 'e5991dbedd28ed0aa3665451e9e71019256248bbc62aeae24de9b3b8c2444a90', '2026-11-10 20:26:23.877459+07', true, '2026-11-10 12:26:23.480332+07'),
+	(117, 5, '5453c42a9cc7016a13f4eb9c7a4f1a11ff0d0427fb230bf18200612e2181a9f5', '2026-12-01 21:51:58.353319+07', false, '2026-12-01 13:51:58.063184+07'),
+	(116, 2, '1998fff1a4736a6691085f1abeeab49efa6d8bbe046b47a9c9d6705711f9f768', '2026-12-01 21:48:12.753118+07', true, '2026-12-01 13:48:12.424347+07'),
+	(118, 2, '1a751d2fadf0a02cf62804ecce74439fc98efcba7f6ae8097689011d24013f35', '2026-12-01 21:58:04.465929+07', true, '2026-12-01 13:58:04.151331+07'),
+	(119, 2, '1260715c13659b21bf5b22e4e17e314965d88e6ed9cc30c2562d0d10f5e21cf4', '2026-12-01 22:01:23.67839+07', true, '2026-12-01 14:01:23.327082+07'),
+	(120, 2, '81b739f2d42b8fde89229b96dea474cc20b9e3352db16a2f56220f1dd1f5aaf6', '2026-12-01 22:07:15.265755+07', true, '2026-12-01 14:07:14.966362+07');
+INSERT INTO public.phien_xac_thuc (id, tai_khoan_id, token_hash, het_han, da_thu_hoi, ngay_tao) OVERRIDING SYSTEM VALUE VALUES
+	(121, 2, 'eae25850f38ee931448eba47c9bee17127b88cbecdc382e9f2c1a6c71f4961bd', '2026-12-01 22:17:20.259162+07', true, '2026-12-01 14:17:19.842325+07'),
+	(122, 2, '9b3c16aea289f30f0ab1b861cf4c19b5cc6d407026b11e72d9f626c4b3db9805', '2026-12-01 22:26:34.127184+07', true, '2026-12-01 14:26:33.848258+07'),
+	(123, 2, '8bdf49b8eb00927ed9701077e7a2df75f47ccc8cf2ef6622bb047b25bcd82d42', '2026-12-01 22:35:35.747342+07', true, '2026-12-01 14:35:35.421377+07'),
+	(124, 2, 'b14954ce9d9e49e0a26009bd8e8957e7abdc814775d169a122026bb899204eed', '2026-12-02 19:42:19.484341+07', false, '2026-12-02 11:42:18.849172+07'),
+	(125, 2, '8b5988df48ec1bb06c54deddece828b7ea8c57547f2ed5862bacab984f69a089', '2026-12-02 19:43:15.466851+07', false, '2026-12-02 11:43:15.060042+07'),
+	(126, 2, 'ab4e22105fa1bd21b7bb0bb560c55dd3ba7e544dab423e84dd15c9f99c6a5467', '2026-12-02 20:27:08.384343+07', false, '2026-12-02 12:27:06.707107+07'),
+	(127, 2, '359c64651c48aef749c2aa0971baa58c92a42a74a302f3f0441e649ad3719282', '2026-12-02 20:27:30.034691+07', true, '2026-12-02 12:27:29.411125+07'),
+	(128, 2, '91e600bfc769d46cbf38aec4468c89d3d83239215afb3a3782b9fd0cbf16e494', '2026-12-02 20:32:22.004095+07', true, '2026-12-02 12:32:21.558156+07'),
+	(129, 2, 'bdea3fae55a1e2b14f861baba5e9c642970c806c56830c51181823d5d31ce5cb', '2026-12-03 04:32:46.980259+07', true, '2026-12-02 20:32:45.805912+07'),
+	(130, 2, '9d62e641d57e89e62c1e35b93d4cc0232326909c18ec23273712b49f2eb920c9', '2026-12-03 04:36:18.958327+07', true, '2026-12-02 20:36:18.588822+07'),
+	(131, 2, 'c94e6d003d997cd98e676824715c5f99ed7fb600a48702ea29a40645f8e80b07', '2026-12-03 04:56:48.828499+07', true, '2026-12-02 20:56:48.482407+07'),
+	(132, 2, '88595467329cf10c4105a3832e80daca220170d477a8294703d25270d356fcc0', '2026-12-03 05:12:32.524701+07', true, '2026-12-02 21:12:32.217281+07'),
+	(134, 5, '336cb9ab6cce61973127fccd68b7ae310bfb765a05bb556ea6d8cd4478d7855c', '2026-12-04 22:00:03.230453+07', true, '2026-12-04 14:00:02.911567+07'),
+	(135, 5, '6e3fa887d04740327d79ef6841e4b78c549455c73a61211fdf2a0437c6ec06c2', '2026-12-04 22:00:16.349048+07', false, '2026-12-04 14:00:16.032269+07'),
+	(133, 2, '92936293aceb0905d787b62a50aac2f1b42111d728d1488c6e96791c911b299d', '2026-12-04 21:59:35.257591+07', true, '2026-12-04 13:59:34.594372+07'),
+	(136, 4, '91bacce597bf7082c99a00af06323721e54e03d3814b7ccbe5c843efb4f14350', '2026-12-04 22:01:24.421367+07', true, '2026-12-04 14:01:24.029483+07'),
+	(137, 2, 'cdfdd118bfb9cda18d5df310bd29aff252d8f3106d0128493cf03099c4920d65', '2026-12-04 22:14:39.026417+07', true, '2026-12-04 14:14:38.705796+07'),
+	(138, 4, 'add8277ca20d02edeefd7772638111d58751c0b575d70e4381597823f9423b9f', '2026-12-04 22:16:58.552725+07', false, '2026-12-04 14:16:58.167373+07'),
+	(139, 4, 'f4c7e96931643e81cb559d4d44b5aa7406dd79f2216e9f36d06e0f0642b15776', '2026-12-04 22:19:30.003382+07', false, '2026-12-04 14:19:29.68789+07'),
+	(140, 4, '150bf573a7ed2d353d951c00de5ac9acefec1123f1f36dce54f1c7681819ba15', '2026-12-04 22:19:55.352066+07', false, '2026-12-04 14:19:55.008358+07'),
+	(141, 4, '9e5f6f64b9aed6e09870927c128055810342aef9c6a1304dfaa4edab1e00a5f0', '2026-12-04 22:23:37.507331+07', true, '2026-12-04 14:23:36.667774+07'),
+	(142, 4, '1c2068ba876b69f1ab26cc2bce2d925d84a4d773a4e697d8f72bd8fd1c8c256b', '2026-12-04 22:24:43.084665+07', true, '2026-12-04 14:24:42.752191+07'),
+	(143, 4, '46852ad10682a41d26db7511b9db2093ab3567ff21771709e0effc8c7fd15292', '2026-12-04 22:31:14.839101+07', true, '2026-12-04 14:31:14.293378+07'),
+	(145, 2, '62f269adfa9506c8f84fbd13f864cd8d720843124497f7d935d6583a47aa8e17', '2026-12-04 22:36:52.311235+07', false, '2026-12-04 14:36:51.958018+07'),
+	(144, 2, '64a575e55286a33aed694f94d2ccd52d7c882dc987898489fe5716f7bb114182', '2026-12-04 22:35:58.768091+07', true, '2026-12-04 14:35:58.405569+07'),
+	(146, 2, '60267fc971d920752200893ba52d24a443b4c3ffbb15e927f1edcb85f7e09117', '2026-12-04 22:44:45.549853+07', true, '2026-12-04 14:44:45.214346+07'),
+	(147, 2, 'c7f72305385e76bff7c0d20f10cdea81fb852eec531377ecb41fbb6bef2ab65d', '2026-12-04 22:49:16.529393+07', true, '2026-12-04 14:49:16.052601+07'),
+	(148, 2, '6f42eafdacef667dbd095bdfc7e2ca2ec15c5b1f5a4f7fe6ddd738aa4eaf6c5c', '2026-12-04 22:52:35.438503+07', true, '2026-12-04 14:52:35.138843+07'),
+	(149, 2, '859a9b6a09f6f7fe6cc34e7424d2d2eca3bb3b14525bd056e8a1c15e98f0c618', '2026-12-04 23:00:47.294644+07', true, '2026-12-04 15:00:46.971467+07'),
+	(150, 5, 'b7f41cb1c7f83b107405ca0a9ede6820d177c0a99b5b0ce21a8d8d2a52083825', '2026-12-09 17:38:37.194009+07', false, '2026-12-09 09:38:35.925811+07'),
+	(151, 2, 'ab281517f378c0549d099ca0fd586f7a52e74dea71645bd379b5690703acc433', '2026-12-09 17:46:30.628926+07', false, '2026-12-09 09:46:30.22599+07'),
+	(152, 2, '7a22ce88d59bb80a118b1cb97e36fa697d0cdba59b1a9ae6b76dfa5e4ee88128', '2026-12-10 21:23:03.618147+07', false, '2026-12-10 13:23:03.22869+07');
 
 
 --
 -- Data for Name: quy_cach_san_pham; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.quy_cach_san_pham OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.quy_cach_san_pham (id, san_pham_id, ten_quy_cach, don_vi_tinh, he_so_quy_doi, gia_ban, gia_von, dang_ban) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 'Lon lẻ', 'LON', 1, 12000.00, 8000.00, true),
 	(2, 1, 'Lốc 6 lon', 'LOC', 6, 69000.00, 48000.00, true),
 	(3, 1, 'Thùng 24 lon', 'THUNG', 24, 270000.00, 192000.00, true),
@@ -3564,7 +3794,8 @@ INSERT INTO public.quy_cach_san_pham OVERRIDING SYSTEM VALUE VALUES
 	(7, 25, 'Hộp lẻ', 'HOP', 1, 12500.00, 10000.00, true),
 	(88, 25, 'Thùng 24 đơn vị (nhập)', 'THUNG', 24, 300000.00, 240000.00, false),
 	(25, 23, 'Chai lẻ', 'CHAI', 1, 13500.00, 10416.67, true),
-	(34, 23, 'Thùng 24 đơn vị (nhập)', 'THUNG', 24, 313000.00, 250000.08, false),
+	(34, 23, 'Thùng 24 đơn vị (nhập)', 'THUNG', 24, 313000.00, 250000.08, false);
+INSERT INTO public.quy_cach_san_pham (id, san_pham_id, ten_quy_cach, don_vi_tinh, he_so_quy_doi, gia_ban, gia_von, dang_ban) OVERRIDING SYSTEM VALUE VALUES
 	(26, 22, 'Chai lẻ', 'CHAI', 1, 13500.00, 10416.67, true),
 	(33, 22, 'Lốc 6 đơn vị (nhập)', 'LOC', 6, 78500.00, 62500.02, false),
 	(71, 22, 'Thùng 24 đơn vị (nhập)', 'THUNG', 24, 313000.00, 250000.08, false),
@@ -3578,7 +3809,7 @@ INSERT INTO public.quy_cach_san_pham OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: quyen; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.quyen OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.quyen (id, ma_quyen, ten_quyen, ma_chuc_nang, hanh_dong, mo_ta) OVERRIDING SYSTEM VALUE VALUES
 	(1, 'PRODUCT_READ', 'Tra cứu sản phẩm', 'BR1', 'READ', NULL),
 	(2, 'PRODUCT_MANAGE', 'Quản lý danh mục sản phẩm', 'BR1', 'MANAGE', NULL),
 	(3, 'PRODUCT_ADJUST', 'Điều chỉnh số lượng', 'BR1', 'ADJUST', NULL),
@@ -3615,7 +3846,7 @@ INSERT INTO public.quyen OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: san_pham; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.san_pham OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.san_pham (id, loai_san_pham_id, thuong_hieu_id, sku, ten, mo_ta, thanh_phan, dinh_duong, xuat_xu, dung_tich, loai_bao_bi, huong_vi, so_ngay_han_dung, huong_dan_bao_quan, trang_thai, hien_thi, ngay_tao, ngay_cap_nhat, deleted_at) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 1, 'SP001', 'Nước ngọt vị cam 330ml', NULL, NULL, NULL, NULL, '330ml', 'LON', NULL, NULL, NULL, 'NGUNG_KINH_DOANH', false, '2026-11-03 13:15:07.268189+07', '2026-11-03 13:15:07.268189+07', NULL),
 	(24, 9, 21, 'CAT-VFRESH-CAM-1000', 'Vfresh nước cam 1 lít', 'Đồ uống trái cây Vfresh vị cam, đóng hộp.', NULL, NULL, NULL, '1 lít', 'HOP', 'Cam', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'NGUNG_KINH_DOANH', false, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
 	(25, 10, 24, 'CAT-MILO-180', 'Milo ca cao 180ml', 'Đồ uống ca cao Milo đóng hộp dùng sẵn.', NULL, NULL, NULL, '180ml', 'HOP', 'Ca cao', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
@@ -3626,6 +3857,7 @@ INSERT INTO public.san_pham OVERRIDING SYSTEM VALUE VALUES
 	(2, 2, 2, 'SP002', 'Nước suối 500ml', '', NULL, NULL, NULL, '500ml', 'CHAI', NULL, NULL, NULL, 'NGUNG_KINH_DOANH', false, '2026-11-03 13:15:07.268189+07', '2026-11-03 13:15:07.268189+07', NULL),
 	(3, 1, 9, 'CAT-SCHWEPPES-SODA-330', 'Schweppes Soda 330ml', 'Nước soda Schweppes đóng lon; có thể dùng trực tiếp hoặc pha đồ uống.', NULL, NULL, NULL, '330ml', 'LON', 'Soda', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'NGUNG_KINH_DOANH', false, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
 	(26, 10, 23, 'CAT-TH-180', 'TH true MILK sữa có đường 180ml', 'Sữa TH true MILK có đường đóng hộp dùng sẵn.', NULL, NULL, NULL, '180ml', 'HOP', 'Có đường', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
+	(27, 10, 22, 'CAT-VINAMILK-180', 'Vinamilk sữa có đường 180ml', 'Sữa Vinamilk có đường đóng hộp dùng sẵn.', NULL, NULL, NULL, '180ml', 'HOP', 'Có đường', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
 	(23, 8, 19, 'CAT-REVIVE-500', 'Revive 500ml', 'Nước uống thể thao Revive đóng chai.', NULL, NULL, NULL, '500ml', 'CHAI', 'Nguyên bản', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
 	(22, 8, 20, 'CAT-POCARI-350', 'Pocari Sweat 500ml', 'Nước uống Pocari Sweat đóng chai.', NULL, NULL, NULL, '350ml', 'CHAI', 'Nguyên bản', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
 	(19, 7, 12, 'CAT-NUMBER1-330', 'Number 1 330ml', 'Nước tăng lực Number 1 đóng lon.', NULL, NULL, NULL, '330ml', 'CHAI', 'Nguyên bản', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
@@ -3641,8 +3873,7 @@ INSERT INTO public.san_pham OVERRIDING SYSTEM VALUE VALUES
 	(7, 1, 6, 'CAT-FANTA-CAM-330', 'Fanta cam 330ml', 'Nước ngọt có ga Fanta hương cam, đóng lon.', NULL, NULL, NULL, '330ml', 'LON', 'Cam', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
 	(6, 1, 7, 'CAT-7UP-320', '7Up chanh 320ml', 'Nước ngọt có ga 7Up hương chanh, đóng lon.', NULL, NULL, NULL, '320ml', 'LON', 'Chanh', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
 	(4, 1, 8, 'CAT-MIRINDA-CAM-320', 'Mirinda cam 320ml', 'Nước ngọt có ga Mirinda hương cam, đóng lon.', NULL, NULL, NULL, '320ml', 'LON', 'Cam', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
-	(5, 1, 8, 'CAT-MIRINDA-SODA-320', 'Mirinda soda kem 320ml', 'Nước ngọt có ga Mirinda hương soda kem, đóng lon.', NULL, NULL, NULL, '320ml', 'LON', 'Soda kem', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL),
-	(27, 10, 22, 'CAT-VINAMILK-180', 'Vinamilk sữa có đường 180ml', 'Sữa Vinamilk có đường đóng hộp dùng sẵn.', NULL, NULL, NULL, '180ml', 'HOP', 'Có đường', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL);
+	(5, 1, 8, 'CAT-MIRINDA-SODA-320', 'Mirinda soda kem 320ml', 'Nước ngọt có ga Mirinda hương soda kem, đóng lon.', NULL, NULL, NULL, '320ml', 'LON', 'Soda kem', NULL, 'Bảo quản theo hướng dẫn trên bao bì. Kiểm tra hạn sử dụng trước khi dùng.', 'DANG_BAN', true, '2026-11-03 16:15:08.356368+07', '2026-11-03 16:15:08.356368+07', NULL);
 
 
 --
@@ -3655,7 +3886,7 @@ INSERT INTO public.san_pham OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: sepay_webhook_event; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.sepay_webhook_event VALUES
+INSERT INTO public.sepay_webhook_event (transaction_id, received_at, gateway, account_number, reference_code, transfer_content, amount, order_id, payment_id, status, reason, sepay_mode) VALUES
 	(47020, '2026-11-09 20:12:05.945764+07', 'ACB', '0000000002', 'SB38BFC0A150C7', 'WBAF390131D4C34DA78D03.', 121500.00, NULL, NULL, 'REVIEW', 'WRONG_RECEIVING_ACCOUNT_OR_BANK', 'test');
 
 
@@ -3663,7 +3894,7 @@ INSERT INTO public.sepay_webhook_event VALUES
 -- Data for Name: so_luong_san_pham; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.so_luong_san_pham VALUES
+INSERT INTO public.so_luong_san_pham (san_pham_id, so_luong_co_ban, nguong_canh_bao, ngay_cap_nhat) VALUES
 	(1, 0, 10, '2026-11-03 13:15:07.268189+07'),
 	(2, 0, 10, '2026-11-03 13:15:07.268189+07'),
 	(3, 0, 10, '2026-11-03 16:15:08.356368+07'),
@@ -3684,20 +3915,20 @@ INSERT INTO public.so_luong_san_pham VALUES
 	(14, 240, 10, '2026-11-09 18:07:52.821505+07'),
 	(13, 240, 10, '2026-11-09 18:07:54.779723+07'),
 	(25, 240, 10, '2026-11-09 18:10:22.262214+07'),
-	(23, 240, 10, '2026-11-09 18:13:50.893926+07'),
 	(22, 384, 10, '2026-11-09 18:13:52.693478+07'),
 	(17, 480, 10, '2026-11-09 18:13:55.19694+07'),
 	(16, 240, 10, '2026-11-09 18:13:57.400307+07'),
-	(27, 230, 10, '2026-11-09 20:27:35.446926+07'),
 	(26, 355, 10, '2026-11-10 12:19:38.434618+07'),
-	(20, 275, 10, '2026-11-20 14:07:42.686179+07');
+	(20, 275, 10, '2026-11-20 14:07:42.686179+07'),
+	(27, 226, 10, '2026-12-01 13:53:31.089579+07'),
+	(23, 240, 10, '2026-12-04 14:15:11.191906+07');
 
 
 --
 -- Data for Name: su_dung_khuyen_mai; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.su_dung_khuyen_mai OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.su_dung_khuyen_mai (id, khuyen_mai_id, khach_hang_id, don_hang_id, so_tien_giam, trang_thai, ngay_su_dung) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 1, 3, 11200.00, 'REVERSED', '2026-11-04 14:35:34.329885+07'),
 	(34, 34, 6, 37, 18600.00, 'APPLIED', '2026-11-08 15:15:46.004724+07'),
 	(35, 34, 6, 38, 38000.00, 'APPLIED', '2026-11-09 19:19:35.210355+07'),
@@ -3711,20 +3942,20 @@ INSERT INTO public.su_dung_khuyen_mai OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: tai_khoan; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.tai_khoan OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.tai_khoan (id, email, mat_khau_hash, trang_thai, email_da_xac_thuc, so_lan_dang_nhap_sai, khoa_den, ngay_tao, ngay_cap_nhat, deleted_at) OVERRIDING SYSTEM VALUE VALUES
+	(3, 'khach@waterbus.demo', '$2a$12$2S9Y9IfCzQLO2j2aWseEEuzCzfaKV5jTQP3V72ziXlyReqybw9CFy', 'ACTIVE', false, 0, NULL, '2026-11-03 15:25:38.232189+07', '2026-11-03 15:25:38.232189+07', NULL),
 	(6, 'demo-bank-smoke-9ca5d8f3-7f6a-41b6-9756-bef6324c809b@test.invalid', '$2a$12$T0oUAJzVGC.UNRMxXpuaZOgVdxYaIMz9iBpvSMoPDVjCI1HbpdEGS', 'DISABLED', false, 0, NULL, '2026-11-10 12:09:45.566399+07', '2026-11-10 12:09:45.566399+07', '2026-11-17 13:00:01.857861+07'),
 	(1, 'admin@example.com', '$2a$12$MfubYvycFKC0ZqAel2pGE.iRndUT.0pzAoaASMGrF/GlCMYSfPr2e', 'DISABLED', false, 0, NULL, '2026-11-03 13:15:31.236235+07', '2026-11-03 13:15:31.236235+07', '2026-11-18 13:28:17.112906+07'),
-	(5, 'ngogiahung.hcm@gmail.com', '$2a$12$GNzYebmY6Zdwm2pGaI/a8.ZcPbxmD1CBqghry6FrX18bHLEj4l1YS', 'ACTIVE', false, 0, NULL, '2026-11-08 13:36:04.528191+07', '2026-11-08 13:36:04.528191+07', NULL),
-	(2, 'admin1@gmail.com', '$2a$12$fHKdnzX9UlbpNkVWQta84.ay2gcRG2yixliG7Tco62hPQvVD/kfNe', 'ACTIVE', false, 0, NULL, '2026-11-03 15:24:45.072766+07', '2026-11-03 15:24:45.072766+07', NULL),
 	(4, 'quanab@gmail.com', '$2a$12$lCmOhKd9shm64LhJ4Xhe5.qBZFKpwR4muYURmfwwcHpN2xBCcy1wC', 'ACTIVE', false, 0, NULL, '2026-11-03 15:33:33.131211+07', '2026-11-03 15:33:33.131211+07', NULL),
-	(3, 'khach@waterbus.demo', '$2a$12$2S9Y9IfCzQLO2j2aWseEEuzCzfaKV5jTQP3V72ziXlyReqybw9CFy', 'ACTIVE', false, 0, NULL, '2026-11-03 15:25:38.232189+07', '2026-11-03 15:25:38.232189+07', NULL);
+	(5, 'ngogiahung.hcm@gmail.com', '$2a$12$GNzYebmY6Zdwm2pGaI/a8.ZcPbxmD1CBqghry6FrX18bHLEj4l1YS', 'ACTIVE', false, 0, NULL, '2026-11-08 13:36:04.528191+07', '2026-11-08 13:36:04.528191+07', NULL),
+	(2, 'admin1@gmail.com', '$2a$12$fHKdnzX9UlbpNkVWQta84.ay2gcRG2yixliG7Tco62hPQvVD/kfNe', 'ACTIVE', false, 0, NULL, '2026-11-03 15:24:45.072766+07', '2026-11-03 15:24:45.072766+07', NULL);
 
 
 --
 -- Data for Name: tai_khoan_vai_tro; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.tai_khoan_vai_tro VALUES
+INSERT INTO public.tai_khoan_vai_tro (tai_khoan_id, vai_tro_id) VALUES
 	(1, 3),
 	(2, 3),
 	(4, 2),
@@ -3737,7 +3968,7 @@ INSERT INTO public.tai_khoan_vai_tro VALUES
 -- Data for Name: thanh_toan; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.thanh_toan OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.thanh_toan (id, don_hang_id, phuong_thuc, ma_giao_dich, idempotency_key, so_tien, trang_thai, thoi_gian, thong_tin_cong, transfer_reference, sepay_mode, demo_banking, customer_confirmed_at) OVERRIDING SYSTEM VALUE VALUES
 	(1, 1, 'COD', NULL, NULL, 80000.00, 'PENDING', '2026-11-03 16:37:52.820068+07', NULL, NULL, 'live', false, NULL),
 	(2, 2, 'COD', NULL, NULL, 130000.00, 'PENDING', '2026-11-04 13:03:18.413361+07', NULL, NULL, 'live', false, NULL),
 	(3, 3, 'COD', NULL, NULL, 100800.00, 'PENDING', '2026-11-04 14:34:38.732069+07', NULL, NULL, 'live', false, NULL),
@@ -3761,7 +3992,9 @@ INSERT INTO public.thanh_toan OVERRIDING SYSTEM VALUE VALUES
 	(53, 53, 'VNPAY', '15743783', NULL, 95000.00, 'SUCCESS', '2026-11-20 13:25:27+07', NULL, NULL, 'live', false, NULL),
 	(54, 54, 'VNPAY', NULL, NULL, 50000.00, 'PENDING', '2026-11-20 13:39:57.178351+07', NULL, NULL, 'live', false, NULL),
 	(55, 55, 'VNPAY', '15743821', NULL, 76000.00, 'SUCCESS', '2026-11-20 13:48:17+07', NULL, NULL, 'live', false, NULL),
-	(56, 56, 'BANK_TRANSFER', 'WB56', NULL, 76000.00, 'SUCCESS', '2026-11-20 14:07:42.686179+07', NULL, NULL, 'live', false, '2026-11-20 14:07:28.751722+07');
+	(56, 56, 'BANK_TRANSFER', 'WB56', NULL, 76000.00, 'SUCCESS', '2026-11-20 14:07:42.686179+07', NULL, NULL, 'live', false, '2026-11-20 14:07:28.751722+07'),
+	(89, 89, 'COD', NULL, NULL, 50000.00, 'PENDING', '2026-12-01 13:52:12.518166+07', NULL, NULL, 'live', false, NULL),
+	(90, 90, 'COD', NULL, NULL, 67500.00, 'PENDING', '2026-12-04 14:00:40.281855+07', NULL, NULL, 'live', false, NULL);
 
 
 --
@@ -3774,7 +4007,7 @@ INSERT INTO public.thanh_toan OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: thuong_hieu; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.thuong_hieu OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.thuong_hieu (id, ten, logo, mo_ta, hien_thi) OVERRIDING SYSTEM VALUE VALUES
 	(1, 'Thương hiệu A', NULL, NULL, true),
 	(2, 'Thương hiệu B', NULL, NULL, true),
 	(3, 'Coca-Cola', NULL, 'Thương hiệu nước giải khát Coca-Cola.', true),
@@ -3811,7 +4044,7 @@ INSERT INTO public.thuong_hieu OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: vai_tro; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.vai_tro OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.vai_tro (id, ma_vai_tro, ten_vai_tro, mo_ta) OVERRIDING SYSTEM VALUE VALUES
 	(1, 'KHACH_HANG', 'Khách hàng', 'Mua hàng qua Website'),
 	(2, 'NHAN_VIEN', 'Nhân viên', 'Bán tại quầy, xử lý đơn và nhập hàng theo đơn NCC đã duyệt'),
 	(3, 'QUAN_TRI_VIEN', 'Quản trị viên', 'Có tất cả quyền nhân viên và nghiệp vụ quản trị');
@@ -3821,7 +4054,7 @@ INSERT INTO public.vai_tro OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: vai_tro_quyen; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.vai_tro_quyen VALUES
+INSERT INTO public.vai_tro_quyen (vai_tro_id, quyen_id) VALUES
 	(1, 1),
 	(2, 1),
 	(3, 1),
@@ -3875,7 +4108,7 @@ INSERT INTO public.vai_tro_quyen VALUES
 -- Data for Name: vnpay_ipn_history; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.vnpay_ipn_history OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.vnpay_ipn_history (id, vnpay_payment_id, signature, payload, received_at) OVERRIDING SYSTEM VALUE VALUES
 	(1, 6, '0875ef13badbf3d9170f9e336275e5901f1e3dfd0721ce190efb1b38bc002d7a6621194219aec1d716062e5991f2fdd5aa695560409c769462557c1852253f07', '{"vnp_Amount": "9500000", "vnp_TxnRef": "WB53e4a56274526b416c8e8a2c68002bab67", "vnp_PayDate": "20261120132527", "vnp_TmnCode": "Y8OE8SFE", "vnp_BankCode": "NCB", "vnp_CardType": "ATM", "vnp_OrderInfo": "Thanh toan don hang DH-9a20c51f-3c8d-49d8-88c1-dbc7d6922125", "vnp_BankTranNo": "VNP15743783", "vnp_SecureHash": "0875ef13badbf3d9170f9e336275e5901f1e3dfd0721ce190efb1b38bc002d7a6621194219aec1d716062e5991f2fdd5aa695560409c769462557c1852253f07", "vnp_ResponseCode": "00", "vnp_TransactionNo": "15743783", "vnp_TransactionStatus": "00"}', '2026-11-20 13:30:55.11731+07'),
 	(2, 8, '49e610556ada218b01ae18ab6fe6a8655356aee72013f4112ae4b7588e8077dfc91bccc67626ed43460c94d861257ed8ad98f646e5c5e9be82c0b0ba833fd05d', '{"vnp_Amount": "7600000", "vnp_TxnRef": "WB558ff790fc6a154eaa918173bfef3019d4", "vnp_PayDate": "20261120134817", "vnp_TmnCode": "Y8OE8SFE", "vnp_BankCode": "NCB", "vnp_CardType": "ATM", "vnp_OrderInfo": "Thanh toan don hang DH-b9e04e22-02a4-46a9-9e0f-05a44e304296", "vnp_BankTranNo": "VNP15743821", "vnp_SecureHash": "49e610556ada218b01ae18ab6fe6a8655356aee72013f4112ae4b7588e8077dfc91bccc67626ed43460c94d861257ed8ad98f646e5c5e9be82c0b0ba833fd05d", "vnp_ResponseCode": "00", "vnp_TransactionNo": "15743821", "vnp_TransactionStatus": "00"}', '2026-11-20 13:48:21.950796+07');
 
@@ -3884,7 +4117,7 @@ INSERT INTO public.vnpay_ipn_history OVERRIDING SYSTEM VALUE VALUES
 -- Data for Name: vnpay_payment; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.vnpay_payment OVERRIDING SYSTEM VALUE VALUES
+INSERT INTO public.vnpay_payment (id, payment_id, txn_ref, tmn_code, amount, status, environment, payment_url, transaction_no, response_code, transaction_status, bank_code, bank_tran_no, card_type, gateway_pay_date, paid_at, created_at, expires_at) OVERRIDING SYSTEM VALUE VALUES
 	(1, 48, 'WB48eb75ae99899a443bb600cf6df9f814f3', 'Y8OE8SFE', 31500.00, 'PENDING', 'SANDBOX', 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_Amount=3150000&vnp_Command=pay&vnp_CreateDate=20261118132844&vnp_CurrCode=VND&vnp_ExpireDate=20261118134344&vnp_IpAddr=172.18.0.1&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+hang+DH-889d6da8-1115-4c77-9165-850c71398689&vnp_OrderType=other&vnp_ReturnUrl=https%3A%2F%2Fquery-outright-nylon.ngrok-free.dev%2Fapi%2Fpayments%2Fvnpay%2Freturn&vnp_TmnCode=Y8OE8SFE&vnp_TxnRef=WB48eb75ae99899a443bb600cf6df9f814f3&vnp_Version=2.1.0&vnp_SecureHash=05bdb0e83460b6172c2167f2bacd4385146b1b5c6c964ece4feea2c2aeac329b8f9cd586841d54532181286cbffa39be7b228da2611b30ee35d5bc8ccb34250f', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-11-18 13:28:44.104921+07', '2026-11-18 13:43:44.116119+07'),
 	(2, 49, 'WB4997b2e3d9e9b84c71bd488e1c128e1117', 'Y8OE8SFE', 115000.00, 'PENDING', 'SANDBOX', 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_Amount=11500000&vnp_Command=pay&vnp_CreateDate=20261118133729&vnp_CurrCode=VND&vnp_ExpireDate=20261118135229&vnp_IpAddr=172.18.0.1&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+hang+DH-1b2c2d9b-50cd-4f73-b9ce-a4e09c9f0d63&vnp_OrderType=other&vnp_ReturnUrl=https%3A%2F%2Fquery-outright-nylon.ngrok-free.dev%2Fapi%2Fpayments%2Fvnpay%2Freturn&vnp_TmnCode=Y8OE8SFE&vnp_TxnRef=WB4997b2e3d9e9b84c71bd488e1c128e1117&vnp_Version=2.1.0&vnp_SecureHash=778c496b9af0ba89f75102c587c33db726bb76ab7eca9a94d1df79c3e1a0caf089e75d0b4568bebd5f8970d3a084e9a2fe62031c9f90a1aab4e1065be0289553', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-11-18 13:37:29.676014+07', '2026-11-18 13:52:29.714711+07'),
 	(3, 50, 'WB50a4b439dadbab4ecfb064f3c7c287f437', 'Y8OE8SFE', 81000.00, 'PENDING', 'SANDBOX', 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_Amount=8100000&vnp_Command=pay&vnp_CreateDate=20261120114813&vnp_CurrCode=VND&vnp_ExpireDate=20261120120313&vnp_IpAddr=172.18.0.1&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+hang+DH-ac01f001-a993-44c6-a104-3e650936d33f&vnp_OrderType=other&vnp_ReturnUrl=https%3A%2F%2Fquery-outright-nylon.ngrok-free.dev%2Fapi%2Fpayments%2Fvnpay%2Freturn&vnp_TmnCode=Y8OE8SFE&vnp_TxnRef=WB50a4b439dadbab4ecfb064f3c7c287f437&vnp_Version=2.1.0&vnp_SecureHash=1fd5f00305b18a7a2f62a569b2a3640b2a3b2316c7924af47d9a68dc037b45a0949581fc6133e8f5aa67e6f5143cc35c6ce8ce595827bd1e5be0f99d6d1a6746', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-11-20 11:48:13.023509+07', '2026-11-20 12:03:13.037661+07'),
@@ -3895,18 +4128,22 @@ INSERT INTO public.vnpay_payment OVERRIDING SYSTEM VALUE VALUES
 	(8, 55, 'WB558ff790fc6a154eaa918173bfef3019d4', 'Y8OE8SFE', 76000.00, 'PAID', 'SANDBOX', 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_Amount=7600000&vnp_BankCode=VNBANK&vnp_Command=pay&vnp_CreateDate=20261120134657&vnp_CurrCode=VND&vnp_ExpireDate=20261120140157&vnp_IpAddr=172.18.0.1&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+hang+DH-b9e04e22-02a4-46a9-9e0f-05a44e304296&vnp_OrderType=other&vnp_ReturnUrl=http%3A%2F%2F127.0.0.1%3A5173%2Fapi%2Fpayments%2Fvnpay%2Freturn&vnp_TmnCode=Y8OE8SFE&vnp_TxnRef=WB558ff790fc6a154eaa918173bfef3019d4&vnp_Version=2.1.0&vnp_SecureHash=53b6859997ba7e478f6a39091bedb2c43248e719313c1e324335167d02270ef80d471fb184a75b49848dd6abf09afb001fec8016974b7c1b1a0941c838c16882', '15743821', '00', '00', 'NCB', 'VNP15743821', 'ATM', '20261120134817', '2026-11-20 13:48:17+07', '2026-11-20 13:46:57.914312+07', '2026-11-20 14:01:57.921761+07');
 
 
+-- ============================================================================
+-- PHẦN 3. KHÔI PHỤC BỘ ĐẾM ID
+-- ============================================================================
+
 --
 -- Name: bien_dong_so_luong_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.bien_dong_so_luong_id_seq', 127, true);
+SELECT pg_catalog.setval('public.bien_dong_so_luong_id_seq', 130, true);
 
 
 --
 -- Name: chi_tiet_don_hang_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.chi_tiet_don_hang_id_seq', 89, true);
+SELECT pg_catalog.setval('public.chi_tiet_don_hang_id_seq', 91, true);
 
 
 --
@@ -3920,14 +4157,14 @@ SELECT pg_catalog.setval('public.chi_tiet_don_ncc_id_seq', 69, true);
 -- Name: chi_tiet_gio_hang_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.chi_tiet_gio_hang_id_seq', 197, true);
+SELECT pg_catalog.setval('public.chi_tiet_gio_hang_id_seq', 209, true);
 
 
 --
 -- Name: chi_tiet_hoa_don_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.chi_tiet_hoa_don_id_seq', 76, true);
+SELECT pg_catalog.setval('public.chi_tiet_hoa_don_id_seq', 78, true);
 
 
 --
@@ -3976,7 +4213,7 @@ SELECT pg_catalog.setval('public.don_dat_hang_ncc_id_seq', 69, true);
 -- Name: don_hang_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.don_hang_id_seq', 88, true);
+SELECT pg_catalog.setval('public.don_hang_id_seq', 90, true);
 
 
 --
@@ -3990,7 +4227,7 @@ SELECT pg_catalog.setval('public.giay_to_ncc_id_seq', 1, false);
 -- Name: gio_hang_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.gio_hang_id_seq', 722, true);
+SELECT pg_catalog.setval('public.gio_hang_id_seq', 801, true);
 
 
 --
@@ -4004,7 +4241,7 @@ SELECT pg_catalog.setval('public.hinh_anh_san_pham_id_seq', 24, true);
 -- Name: hoa_don_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.hoa_don_id_seq', 76, true);
+SELECT pg_catalog.setval('public.hoa_don_id_seq', 78, true);
 
 
 --
@@ -4018,7 +4255,7 @@ SELECT pg_catalog.setval('public.hoan_tien_id_seq', 1, false);
 -- Name: khach_hang_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.khach_hang_id_seq', 8, true);
+SELECT pg_catalog.setval('public.khach_hang_id_seq', 9, true);
 
 
 --
@@ -4039,14 +4276,14 @@ SELECT pg_catalog.setval('public.lan_nhap_hang_id_seq', 71, true);
 -- Name: lich_su_hoa_don_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.lich_su_hoa_don_id_seq', 71, true);
+SELECT pg_catalog.setval('public.lich_su_hoa_don_id_seq', 72, true);
 
 
 --
 -- Name: lich_su_trang_thai_don_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.lich_su_trang_thai_don_id_seq', 103, true);
+SELECT pg_catalog.setval('public.lich_su_trang_thai_don_id_seq', 111, true);
 
 
 --
@@ -4095,7 +4332,7 @@ SELECT pg_catalog.setval('public.nhan_vien_id_seq', 4, true);
 -- Name: nhat_ky_hoat_dong_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.nhat_ky_hoat_dong_id_seq', 490, true);
+SELECT pg_catalog.setval('public.nhat_ky_hoat_dong_id_seq', 563, true);
 
 
 --
@@ -4116,7 +4353,7 @@ SELECT pg_catalog.setval('public.pham_vi_khuyen_mai_id_seq', 53, true);
 -- Name: phien_xac_thuc_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.phien_xac_thuc_id_seq', 101, true);
+SELECT pg_catalog.setval('public.phien_xac_thuc_id_seq', 152, true);
 
 
 --
@@ -4158,7 +4395,7 @@ SELECT pg_catalog.setval('public.tai_khoan_id_seq', 6, true);
 -- Name: thanh_toan_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.thanh_toan_id_seq', 88, true);
+SELECT pg_catalog.setval('public.thanh_toan_id_seq', 90, true);
 
 
 --
@@ -4202,6 +4439,10 @@ SELECT pg_catalog.setval('public.vnpay_ipn_history_id_seq', 2, true);
 
 SELECT pg_catalog.setval('public.vnpay_payment_id_seq', 8, true);
 
+
+-- ============================================================================
+-- PHẦN 4. KHÓA CHÍNH, UNIQUE, CHỈ MỤC, TRIGGER VÀ KHÓA NGOẠI
+-- ============================================================================
 
 --
 -- Name: backend_schema_migration backend_schema_migration_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4449,6 +4690,14 @@ ALTER TABLE ONLY public.don_hang
 
 ALTER TABLE ONLY public.email_change_challenge
     ADD CONSTRAINT email_change_challenge_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gia_khuyen_mai_san_pham gia_khuyen_mai_san_pham_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gia_khuyen_mai_san_pham
+    ADD CONSTRAINT gia_khuyen_mai_san_pham_pkey PRIMARY KEY (khuyen_mai_id, quy_cach_id);
 
 
 --
@@ -5039,6 +5288,20 @@ CREATE UNIQUE INDEX idx_payment_transfer_reference ON public.thanh_toan USING bt
 
 
 --
+-- Name: idx_product_promotion_package; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_product_promotion_package ON public.gia_khuyen_mai_san_pham USING btree (quy_cach_id);
+
+
+--
+-- Name: idx_promotion_customer_orders; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_promotion_customer_orders ON public.don_hang USING btree (khuyen_mai_id, khach_hang_id);
+
+
+--
 -- Name: idx_receipt_pending_purchase; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5484,6 +5747,22 @@ ALTER TABLE ONLY public.email_change_challenge
 
 
 --
+-- Name: gia_khuyen_mai_san_pham gia_khuyen_mai_san_pham_khuyen_mai_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gia_khuyen_mai_san_pham
+    ADD CONSTRAINT gia_khuyen_mai_san_pham_khuyen_mai_id_fkey FOREIGN KEY (khuyen_mai_id) REFERENCES public.khuyen_mai(id);
+
+
+--
+-- Name: gia_khuyen_mai_san_pham gia_khuyen_mai_san_pham_quy_cach_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gia_khuyen_mai_san_pham
+    ADD CONSTRAINT gia_khuyen_mai_san_pham_quy_cach_id_fkey FOREIGN KEY (quy_cach_id) REFERENCES public.quy_cach_san_pham(id);
+
+
+--
 -- Name: giay_to_ncc giay_to_ncc_nha_cung_cap_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5903,6 +6182,6 @@ ALTER TABLE ONLY public.vnpay_payment
 -- PostgreSQL database dump complete
 --
 
-\unrestrict XzXhAc0drKeNPvS9yVjOdgF5JiLoFGPcy4aEDZcvdLw3Y0uSfXkMb1MMoY8Vqeq
+\unrestrict 3niyHDYLMVhzkyVzyIHxXgRFYIMFntu1pgIEjUZ4ZK9OSMSATd5iKib6EgiP6O6
 
 COMMIT;

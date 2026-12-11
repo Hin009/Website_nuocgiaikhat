@@ -1,6 +1,6 @@
 # Phạm vi backend
 
-Nguồn đối chiếu cấu trúc dữ liệu là `database/beverage_store_13UC_HOAN_CHINH.sql` và các migration trong `infrastructure/schema`, `src/main/resources/db/migrations`. Snapshot ban đầu có 57 bảng; migration mới có thể bổ sung cấu trúc sau thời điểm xuất.
+Nguồn đối chiếu cấu trúc dữ liệu là file hoàn chỉnh `database/beverage_store_13UC_HOAN_CHINH.sql` và các migration trong `infrastructure/schema`, `src/main/resources/db/migrations`. Snapshot ngày 11/12/2026 có 58 bảng sau migration; các migration mới về sau có thể bổ sung cấu trúc.
 
 Các chức năng hiện có: xác thực và phân quyền, OTP đặt lại mật khẩu/đổi email, catalog và quy cách, giỏ hàng/đơn online, hồ sơ/địa chỉ/yêu thích/đánh giá, quản lý sản phẩm và ảnh, điều chỉnh tồn có lịch sử, nhà cung cấp, khuyến mãi, đặt/nhận hàng nhiều đợt, trả NCC, công nợ, hóa đơn, COD, chuyển khoản QR và báo cáo.
 

@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=./schemas/compose-spec.json
 name: doan_cnpm_26
 
 services:
