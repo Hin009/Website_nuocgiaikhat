@@ -87,6 +87,22 @@ test('admin creates all three promotion types and chooses per-package sale price
     if (kind === 'PRODUCT_PRICE') {
       await dialog.getByRole('checkbox', { name: 'Nước cam · Chai', exact: true }).check();
       const price = dialog.getByLabel('Giá khuyến mãi Nước cam · Chai', { exact: true });
+      const percent = dialog.getByLabel('Mức giảm (%) Nước cam · Chai', { exact: true });
+      await expect(percent).toHaveValue('10');
+      await percent.fill('15.55');
+      await expect(price).toHaveValue('8.445');
+      await price.fill('7250');
+      await expect(percent).toHaveValue('27.5');
+      await percent.fill('');
+      await expect(price).toHaveValue('');
+      for (const invalid of ['0', '-5', '100', '120']) {
+        await percent.fill(invalid);
+        await dialog.getByRole('button', { name: 'Lưu khuyến mãi', exact: true }).click();
+        await expect(dialog).toBeVisible();
+        expect(writes).toHaveLength(0);
+      }
+      await percent.fill('30');
+      await expect(price).toHaveValue('7.000');
       await price.fill('7000');
       expect(await price.evaluate((input) => input.getBoundingClientRect().width)).toBeGreaterThan(
         100,

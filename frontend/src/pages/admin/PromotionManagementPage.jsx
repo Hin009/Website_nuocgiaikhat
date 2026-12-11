@@ -30,6 +30,49 @@ export const campaignLabels = {
   VOUCHER: 'Voucher giảm tiền',
   LEGACY: 'Khuyến mãi cũ',
 };
+function ProductPromotionPriceFields({ pack, price, onChange }) {
+  const [percentDraft, setPercentDraft] = useState(null);
+  const originalPrice = Number(pack.gia_ban);
+  const label = pack.productName + ' · ' + pack.ten_quy_cach;
+  const percent =
+    percentDraft ??
+    (price === '' ? '' : Number(((1 - Number(price) / originalPrice) * 100).toFixed(2)));
+
+  return (
+    <div className="form-grid promotion-price-fields">
+      <Field label={'Mức giảm (%) ' + label}>
+        <input
+          type="number"
+          min="0.01"
+          max="99.99"
+          step="0.01"
+          value={percent}
+          onChange={(event) => {
+            const draft = event.target.value;
+            setPercentDraft(draft);
+            const discount = Number(draft);
+            onChange(
+              draft !== '' && discount >= 0.01 && discount <= 99.99
+                ? Number((originalPrice * (1 - discount / 100)).toFixed(2))
+                : '',
+            );
+          }}
+        />
+      </Field>
+      <Field label={'Giá khuyến mãi ' + label}>
+        <MoneyInput
+          data-field-control
+          value={price}
+          onChange={(nextPrice) => {
+            setPercentDraft(null);
+            onChange(nextPrice);
+          }}
+        />
+      </Field>
+    </div>
+  );
+}
+
 function CampaignForm({ item, onClose }) {
   const initialKind =
     item?.loai_chuong_trinh && item.loai_chuong_trinh !== 'LEGACY'
@@ -226,7 +269,8 @@ function CampaignForm({ item, onClose }) {
           <legend>Chọn sản phẩm / quy cách và giá khuyến mãi</legend>
           <p className="muted-note">
             Giá giảm tự động hiển thị khi mua sắm, không cần nhập mã. Nếu nhiều chương trình trùng
-            nhau, áp dụng giá thấp nhất.
+            nhau, áp dụng giá thấp nhất. Nhập mức giảm (%) hoặc giá khuyến mãi; hai giá trị tự cập
+            nhật theo nhau.
           </p>
           <div className="inline-search">
             <Search size={17} />
@@ -259,22 +303,18 @@ function CampaignForm({ item, onClose }) {
                       </label>
                       <small>Giá gốc: {money(pack.gia_ban)}</small>
                       {selected && (
-                        <Field
-                          label={'Giá khuyến mãi ' + pack.productName + ' · ' + pack.ten_quy_cach}
-                        >
-                          <MoneyInput
-                            data-field-control
-                            value={selected.price}
-                            onChange={(price) =>
-                              set(
-                                'productPrices',
-                                values.productPrices.map((p) =>
-                                  p.packageId === pack.id ? { ...p, price } : p,
-                                ),
-                              )
-                            }
-                          />
-                        </Field>
+                        <ProductPromotionPriceFields
+                          pack={pack}
+                          price={selected.price}
+                          onChange={(price) =>
+                            set(
+                              'productPrices',
+                              values.productPrices.map((p) =>
+                                p.packageId === pack.id ? { ...p, price } : p,
+                              ),
+                            )
+                          }
+                        />
                       )}
                     </div>
                   );
